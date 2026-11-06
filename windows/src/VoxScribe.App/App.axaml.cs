@@ -14,6 +14,9 @@ namespace VoxScribe.App;
 /// <summary>The application.</summary>
 public partial class App : Application
 {
+    /// <summary>Above the keyboard hook's 2 s join, which teardown can legitimately wait out.</summary>
+    private static readonly TimeSpan TearDownLimit = TimeSpan.FromSeconds(3);
+
     private Composition? _composition;
     private MainWindow? _main;
 
@@ -93,14 +96,37 @@ public partial class App : Application
             // Disposing tears down the keyboard hook and releases the audio device. Leaving
             // a low-level hook installed after exit is the kind of thing that makes a
             // machine feel broken until it is rebooted.
-            desktop.ShutdownRequested += (_, _) =>
-            {
-                _composition?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                _composition = null;
-            };
+            // Both events: Shutdown() raises only Exit, so tray Quit, Restart and the updater
+            // never see ShutdownRequested, and a logoff the tray guard vetoes never sees Exit.
+            desktop.ShutdownRequested += (_, _) => TearDown();
+            desktop.Exit += (_, _) => TearDown();
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void TearDown()
+    {
+        var composition = _composition;
+        _composition = null;
+        if (composition is not null) DisposeWithin(composition, TearDownLimit, Program.LogNotice);
+    }
+
+    /// <summary>
+    /// Disposes off the UI thread and gives up at <paramref name="limit"/>, so nothing in the
+    /// teardown can hang an exit or turn it into a crash. A failure is reported, not thrown.
+    /// </summary>
+    internal static void DisposeWithin(IAsyncDisposable target, TimeSpan limit, Action<string> report)
+    {
+        try
+        {
+            if (!Task.Run(() => target.DisposeAsync().AsTask()).Wait(limit))
+                report($"Shutdown gave up on teardown after {limit.TotalSeconds} s");
+        }
+        catch (AggregateException e)
+        {
+            report($"Shutdown teardown failed — {e.InnerException?.Message}");
+        }
     }
 
     private void OnTrayShow(object? sender, EventArgs e) => ShowMain();

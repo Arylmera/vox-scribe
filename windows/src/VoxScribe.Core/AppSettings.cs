@@ -43,6 +43,12 @@ public sealed record SettingsData
     /// </summary>
     public int AutoStopSilenceSeconds { get; init; } = 3;
 
+    /// <summary>
+    /// Holds <see cref="VoiceChatMuter.Key"/> down while recording, for a voice chat with a
+    /// Push to Mute keybind on it. Off by default.
+    /// </summary>
+    public bool MuteVoiceChat { get; init; }
+
     /// <summary>Where the speech model lives, or null to search the default locations.</summary>
     public string? ModelDirectory { get; init; }
 

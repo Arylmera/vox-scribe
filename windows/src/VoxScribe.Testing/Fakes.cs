@@ -174,6 +174,37 @@ public sealed class FakeTranscriber : ITranscriber
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
+/// <summary>Records key events, and can hold a send back or refuse it.</summary>
+public sealed class RecordingKeySender : IKeySender
+{
+    private readonly List<(int Key, bool Down)> _sent = [];
+    private int _attempts;
+
+    /// <summary>Decides what a send returns, or throws. True unless a test says otherwise.</summary>
+    public Func<bool> Outcome { get; set; } = () => true;
+
+    /// <summary>When set, every send waits here first, like a slow low-level hook.</summary>
+    public ManualResetEventSlim? Hold { get; set; }
+
+    /// <summary>How many sends have begun, finished or not.</summary>
+    public int Attempts => Volatile.Read(ref _attempts);
+
+    /// <summary>Every event sent, in order.</summary>
+    public IReadOnlyList<(int Key, bool Down)> Sent
+    {
+        get { lock (_sent) return [.. _sent]; }
+    }
+
+    /// <inheritdoc />
+    public bool SendKey(int virtualKey, bool down)
+    {
+        Interlocked.Increment(ref _attempts);
+        Hold?.Wait();
+        lock (_sent) _sent.Add((virtualKey, down));
+        return Outcome();
+    }
+}
+
 /// <summary>
 /// Records what would have been typed.
 /// </summary>

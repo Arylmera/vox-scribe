@@ -155,7 +155,10 @@ public sealed class Composition : IAsyncDisposable
                 cancelHotkey: cancelHotkey,
                 undoHotkey: undoHotkey,
                 commandHotkey: commandHotkey,
-                editHotkey: editHotkey);
+                editHotkey: editHotkey,
+                voiceChat: injector is IKeySender keys
+                    ? new VoiceChatMuter(keys, () => settings.Data.MuteVoiceChat, ReportFailure)
+                    : null);
 
             // Right Shift and Left Shift + Right Shift both satisfy the shorter chord. Each
             // hook is told the keys that belong only to a longer chord containing its own,

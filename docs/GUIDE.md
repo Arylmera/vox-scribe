@@ -129,7 +129,7 @@ dictations (`kubernets → kubernetes`), it appears at the top of the list with 
 
 | Section | What's there |
 |---|---|
-| SHORTCUTS | Raw, cleanup, undo and command chords, the command window title, toggle mode. Escape while binding cancels — on the optional slots it *unbinds*. Every shortcut works the moment it is recorded. |
+| SHORTCUTS | Raw, cleanup, undo and command chords, the command window title, toggle mode, mute voice chat while dictating (off). Escape while binding cancels — on the optional slots it *unbinds*. Every shortcut works the moment it is recorded. |
 | TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off) |
 | CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; the /parle and /say read-aloud toggle |
 | SPEECH | Microphone, local model status and its DOWNLOAD MODEL button, or a remote OpenAI-compatible transcription endpoint + model + API key |
@@ -146,6 +146,19 @@ leaves the machine: press SPEECH → MODEL → DOWNLOAD MODEL (about 661 MB, onc
 restarts to load it), or follow [PARAKEET-WINDOWS.md](PARAKEET-WINDOWS.md) by hand. The app
 never downloads it on its own. Cleanup and read-aloud have no local option: they always use
 your endpoint.
+
+**Muting Discord while you dictate.** SHORTCUTS → *Mute voice chat while dictating* holds F24
+down for as long as the microphone records, on every shortcut, and lifts it when recording
+ends, so Discord unmutes while the text is transcribed. Discord does the muting; Vox-Scribe
+never touches its audio. To set it up:
+
+1. Tick the setting. It applies at once.
+2. In Discord, open User Settings → Keybinds, add a keybind and choose **Push to Mute**.
+3. With its record field open, start a dictation. Discord captures F24. Stop the dictation.
+4. Check that the field shows F24 alone. If it shows your shortcut as well, such as Right Ctrl +
+   F24, Discord caught the held key and the keybind will not fire on F24. Record it again: in
+   toggle mode, tap the shortcut and let go at once; in hold-to-talk mode, let go of the
+   shortcut to stop, which lifts F24 last.
 
 **API keys are encrypted** with Windows DPAPI before they touch `settings.json`; they are
 never stored in plain text.

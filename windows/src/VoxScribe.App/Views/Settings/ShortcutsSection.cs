@@ -68,6 +68,10 @@ internal static class ShortcutsSection
                     + "replaced; Undo puts it back. Uses the cleanup endpoint. Escape unbinds."),
                 toggle,
                 autoStop,
+                Panels.Toggle("Mute voice chat while dictating", settings.Data.MuteVoiceChat,
+                    v => save(settings.Data with { MuteVoiceChat = v }),
+                    "Holds F24 while the microphone records. In Discord, add a Push to Mute keybind "
+                    + "and, with its record field open, start a dictation so Discord captures F24."),
             },
         });
     }

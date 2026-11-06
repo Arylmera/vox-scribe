@@ -244,6 +244,17 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Muting_voice_chat_is_off_until_asked_for_and_survives_a_reopen()
+    {
+        var settings = new AppSettings(_path);
+        settings.Data.MuteVoiceChat.ShouldBeFalse();
+
+        settings.Update(settings.Data with { MuteVoiceChat = true });
+
+        new AppSettings(_path).Data.MuteVoiceChat.ShouldBeTrue();
+    }
+
+    [Fact]
     public void Corrupt_settings_fall_back_to_defaults_rather_than_failing_to_launch()
     {
         File.WriteAllText(_path, "{ not json at all");

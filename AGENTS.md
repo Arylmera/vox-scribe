@@ -237,8 +237,16 @@ pill's latency, the history rows and a weekly median on Home.
 MicrophoneMuter`). Per-app WASAPI session mute (`ISimpleAudioVolume`) on a capture endpoint
 silenced *every* stream on that microphone, VoxScribe's own included, regardless of format or
 `AUDCLNT_STREAMOPTIONS_RAW`. Its tests ran against a fake mixer and the hand check only
-watched Discord's meter, never whether VoxScribe still heard anything. Do not bring it back
-without a two-process test on real hardware.
+watched Discord's meter, never whether VoxScribe still heard anything. Do not bring session
+mute back without a two-process test on real hardware.
+
+**The current approach is a held key and touches no WASAPI session.** `VoiceChatMuter` holds
+F24 down while recording and Discord's own Push to Mute keybind does the muting. The key goes
+down before capture starts, comes up when recording ends, and one unconditional key-up at
+start heals a crash. The real Discord path needs a hand check that both Discord mutes **and**
+VoxScribe still hears: the tests only see a fake key sender. Known limit, no code for it: an
+elevated focused window may block the injected key, so Discord may not mute, or stay muted
+until the next dictation or start.
 
 Everything the platform layer touches is behind an interface and tested with fakes. The
 bindings themselves are not, and two real bugs — the hook singleton and the chord overlap —

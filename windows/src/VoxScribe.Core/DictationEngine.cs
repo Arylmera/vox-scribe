@@ -82,6 +82,7 @@ public sealed class DictationEngine : IAsyncDisposable
     private readonly IHotkeySource? _commandHotkey;
     private readonly IHotkeySource? _editHotkey;
     private readonly IFocusAnchor? _focusAnchor;
+    private readonly VoiceChatMuter? _voiceChat;
 
     /// <summary>Set by <see cref="CancelAsync"/>; segments still in flight then stay untyped.</summary>
     private volatile bool _cancelled;
@@ -199,6 +200,7 @@ public sealed class DictationEngine : IAsyncDisposable
     /// instruction applied to the current selection — see <see cref="Edit"/> — rather than
     /// text typed anywhere.
     /// </param>
+    /// <param name="voiceChat">Optional. Muted for as long as the microphone records.</param>
     public DictationEngine(
         IAudioCapture capture,
         IHotkeySource hotkey,
@@ -211,7 +213,8 @@ public sealed class DictationEngine : IAsyncDisposable
         IHotkeySource? cancelHotkey = null,
         IHotkeySource? undoHotkey = null,
         IHotkeySource? commandHotkey = null,
-        IHotkeySource? editHotkey = null)
+        IHotkeySource? editHotkey = null,
+        VoiceChatMuter? voiceChat = null)
     {
         _capture = capture;
         _hotkey = hotkey;
@@ -220,6 +223,7 @@ public sealed class DictationEngine : IAsyncDisposable
         _dictionary = dictionary;
         _clock = clock ?? SystemClock.Instance;
         _focusAnchor = focusAnchor;
+        _voiceChat = voiceChat;
 
         _hotkey.Pressed += OnPlainPressed;
         _hotkey.Released += OnReleased;
@@ -278,6 +282,8 @@ public sealed class DictationEngine : IAsyncDisposable
     /// <returns>False if the hook could not be installed.</returns>
     public bool Start()
     {
+        _ = _voiceChat?.ClearStuckKey();
+
         // In the background, because the local model takes seconds to load and this runs on
         // the UI thread. Nothing called LoadAsync at all before this line existed, so the
         // local engine sat unloaded and answered every utterance with an empty string.
@@ -607,6 +613,9 @@ public sealed class DictationEngine : IAsyncDisposable
 
     private async Task BeginAsync()
     {
+        CancellationToken recording;
+        Task muted;
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -638,6 +647,11 @@ public sealed class DictationEngine : IAsyncDisposable
             Notice = string.Empty;
             Journal.BeginDictation();
             _recording = new CancellationTokenSource();
+            recording = _recording.Token;
+
+            // Queued, not awaited, so the state machine moves exactly as it does with the
+            // setting off: two chords firing for one gesture must still see Recording here.
+            muted = _voiceChat?.Mute() ?? Task.CompletedTask;
             SetState(DictationState.Recording);
         }
         finally
@@ -647,7 +661,12 @@ public sealed class DictationEngine : IAsyncDisposable
 
         try
         {
-            await foreach (var chunk in _capture.CaptureAsync(_recording!.Token).ConfigureAwait(false))
+            // The key is down before the first sample. A quick tap can end the utterance
+            // during this wait, and then there is nothing left to open the microphone for.
+            await muted.ConfigureAwait(false);
+            recording.ThrowIfCancellationRequested();
+
+            await foreach (var chunk in _capture.CaptureAsync(recording).ConfigureAwait(false))
             {
                 // Stop consuming the moment recording ends. Cancellation is cooperative, so
                 // chunks already queued still arrive after EndAsync has moved on — and
@@ -688,6 +707,10 @@ public sealed class DictationEngine : IAsyncDisposable
         }
         finally
         {
+            // Capture failed or ended by itself: nothing cancelled it, so nothing else will
+            // lift the key. A cancelled loop must not: it can finish after the next press.
+            if (!recording.IsCancellationRequested) _ = _voiceChat?.Unmute();
+
             // Authoritative: this runs only once the capture loop has genuinely finished, so
             // nothing can raise the level afterwards and leave the meter stuck.
             Level = 0;
@@ -1048,6 +1071,9 @@ public sealed class DictationEngine : IAsyncDisposable
 
     private void SetState(DictationState state)
     {
+        // Every stop leaves Recording here, under the gate, so a next press cannot slip between.
+        if (State == DictationState.Recording && state != DictationState.Recording) _ = _voiceChat?.Unmute();
+
         State = state;
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -1097,6 +1123,9 @@ public sealed class DictationEngine : IAsyncDisposable
             await _recording.CancelAsync().ConfigureAwait(false);
             _recording.Dispose();
         }
+
+        // Awaited: the process exits right after this, and the key-up must leave first.
+        if (_voiceChat is not null) await _voiceChat.Unmute().ConfigureAwait(false);
 
         await _capture.DisposeAsync().ConfigureAwait(false);
         await _transcriber.DisposeAsync().ConfigureAwait(false);

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using VoxScribe.Abstractions;
 using VoxScribe.Core;
 using VoxScribe.Dictionary;
 using VoxScribe.Speech;
@@ -117,6 +118,7 @@ public static class SelfTest
 
         failures += Check("audio capture constructs", PlatformFactory.CreateAudioCapture() is not null);
         failures += Check("text injector constructs", PlatformFactory.CreateTextInjector() is not null);
+        failures += Check("text injector sends keys", PlatformFactory.CreateTextInjector() is IKeySender);
 
         failures += CheckHook();
 

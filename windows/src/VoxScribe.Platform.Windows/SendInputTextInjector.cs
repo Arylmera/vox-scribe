@@ -29,7 +29,7 @@ namespace VoxScribe.Platform.Windows;
 /// October 2026, the direct insertion came through exact every time.
 /// </para>
 /// </remarks>
-public sealed class SendInputTextInjector : ITextInjector
+public sealed class SendInputTextInjector : ITextInjector, IKeySender
 {
     /// <summary>Above this many characters, paste instead of typing.</summary>
     private const int PasteThreshold = 200;
@@ -497,6 +497,13 @@ public sealed class SendInputTextInjector : ITextInjector
 
         var inputs = sequence.ToArray();
         return SendInput((uint)inputs.Length, inputs, InputSize) == inputs.Length;
+    }
+
+    /// <inheritdoc />
+    public bool SendKey(int virtualKey, bool down)
+    {
+        INPUT[] key = [KeyInput(virtualKey, up: !down)];
+        return SendInput(1, key, InputSize) == 1;
     }
 
     /// <summary>

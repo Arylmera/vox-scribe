@@ -89,6 +89,15 @@ public interface ITextInjector
     ValueTask<string?> CopySelectionAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>Presses or releases one key system-wide.</summary>
+/// <remarks>Logic-free: pairing and ordering belong to the caller.</remarks>
+public interface IKeySender
+{
+    /// <summary>Sends one key event, invisible to the app's own hook.</summary>
+    /// <returns>False if the key could not be sent.</returns>
+    bool SendKey(int virtualKey, bool down);
+}
+
 /// <summary>
 /// Remembers where dictated text should land, so the user is free to look elsewhere while
 /// speaking.
