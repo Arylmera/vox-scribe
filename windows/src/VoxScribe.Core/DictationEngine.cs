@@ -83,6 +83,7 @@ public sealed class DictationEngine : IAsyncDisposable
     private readonly IHotkeySource? _editHotkey;
     private readonly IFocusAnchor? _focusAnchor;
     private readonly VoiceChatMuter? _voiceChat;
+    private readonly DictationCues? _cues;
 
     /// <summary>Set by <see cref="CancelAsync"/>; segments still in flight then stay untyped.</summary>
     private volatile bool _cancelled;
@@ -201,6 +202,7 @@ public sealed class DictationEngine : IAsyncDisposable
     /// text typed anywhere.
     /// </param>
     /// <param name="voiceChat">Optional. Muted for as long as the microphone records.</param>
+    /// <param name="cues">Optional. Sounds when recording starts and stops.</param>
     public DictationEngine(
         IAudioCapture capture,
         IHotkeySource hotkey,
@@ -214,7 +216,8 @@ public sealed class DictationEngine : IAsyncDisposable
         IHotkeySource? undoHotkey = null,
         IHotkeySource? commandHotkey = null,
         IHotkeySource? editHotkey = null,
-        VoiceChatMuter? voiceChat = null)
+        VoiceChatMuter? voiceChat = null,
+        DictationCues? cues = null)
     {
         _capture = capture;
         _hotkey = hotkey;
@@ -224,6 +227,7 @@ public sealed class DictationEngine : IAsyncDisposable
         _clock = clock ?? SystemClock.Instance;
         _focusAnchor = focusAnchor;
         _voiceChat = voiceChat;
+        _cues = cues;
 
         _hotkey.Pressed += OnPlainPressed;
         _hotkey.Released += OnReleased;
@@ -652,6 +656,7 @@ public sealed class DictationEngine : IAsyncDisposable
             // Queued, not awaited, so the state machine moves exactly as it does with the
             // setting off: two chords firing for one gesture must still see Recording here.
             muted = _voiceChat?.Mute() ?? Task.CompletedTask;
+            _cues?.Start();
             SetState(DictationState.Recording);
         }
         finally
@@ -1072,7 +1077,11 @@ public sealed class DictationEngine : IAsyncDisposable
     private void SetState(DictationState state)
     {
         // Every stop leaves Recording here, under the gate, so a next press cannot slip between.
-        if (State == DictationState.Recording && state != DictationState.Recording) _ = _voiceChat?.Unmute();
+        if (State == DictationState.Recording && state != DictationState.Recording)
+        {
+            _ = _voiceChat?.Unmute();
+            _cues?.Stop();
+        }
 
         State = state;
         Changed?.Invoke(this, EventArgs.Empty);

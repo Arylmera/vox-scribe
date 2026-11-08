@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using VoxScribe.App.Controls;
@@ -28,6 +29,9 @@ internal enum ShortcutSlot
 /// <summary>The chords, toggle mode and the command target. The recorder buttons belong to the window.</summary>
 internal static class ShortcutsSection
 {
+    /// <summary>What one notch of the sound volume slider moves, in percent.</summary>
+    private const int SoundVolumeStep = 10;
+
     /// <summary>Builds the section around the window's live chord recorders.</summary>
     public static Control Build(
         AppSettings settings, Action<SettingsData> save,
@@ -37,6 +41,9 @@ internal static class ShortcutsSection
             settings.Data.PushToTalkToggle,
             v => save(settings.Data with { PushToTalkToggle = v }));
         var autoStop = AutoStop(settings, save, toggle);
+        var sounds = Panels.Toggle("Play a sound when recording starts and stops", settings.Data.DictationSounds,
+            v => save(settings.Data with { DictationSounds = v }),
+            "A soft low tone, rising at the start and falling at the end.");
 
         return Panels.Section("SHORTCUTS", new StackPanel
         {
@@ -72,8 +79,35 @@ internal static class ShortcutsSection
                     v => save(settings.Data with { MuteVoiceChat = v }),
                     "Holds F24 while the microphone records. In Discord, add a Push to Mute keybind "
                     + "and, with its record field open, start a dictation so Discord captures F24."),
+                sounds,
+                SoundVolume(settings, save, sounds),
             },
         });
+    }
+
+    /// <summary>How loud the start and stop sounds play. Disabled while they are off.</summary>
+    private static StackPanel SoundVolume(AppSettings settings, Action<SettingsData> save, CheckBox sounds)
+    {
+        var slider = new Slider
+        {
+            Minimum = SettingsData.MinDictationSoundVolume,
+            Maximum = SettingsData.MaxDictationSoundVolume,
+            TickFrequency = SoundVolumeStep,
+            SmallChange = SoundVolumeStep,
+            LargeChange = SoundVolumeStep,
+            IsSnapToTickEnabled = true,
+            IsEnabled = settings.Data.DictationSounds,
+            Value = settings.Data.ResolvedDictationSoundVolume,
+        };
+        AutomationProperties.SetName(slider, "Sound volume");
+        slider.ValueChanged += (_, e) =>
+        {
+            if ((int)e.NewValue != settings.Data.DictationSoundVolume)
+                save(settings.Data with { DictationSoundVolume = (int)e.NewValue });
+        };
+        sounds.IsCheckedChanged += (_, _) => slider.IsEnabled = sounds.IsChecked ?? false;
+
+        return Panels.Labelled("SOUND VOLUME", slider);
     }
 
     /// <summary>Off, or 1–10 s of silence that end a toggle dictation. Disabled outside toggle mode.</summary>

@@ -255,6 +255,45 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Dictation_sounds_are_off_until_asked_for_and_survive_a_reopen()
+    {
+        var settings = new AppSettings(_path);
+        settings.Data.DictationSounds.ShouldBeFalse();
+
+        settings.Update(settings.Data with { DictationSounds = true });
+
+        new AppSettings(_path).Data.DictationSounds.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_settings_file_from_before_the_volume_loads_at_the_default()
+    {
+        File.WriteAllText(_path, "{}");
+
+        var data = new AppSettings(_path).Data;
+
+        data.DictationSoundVolume.ShouldBe(50);
+        data.ResolvedDictationSoundVolume.ShouldBe(50);
+    }
+
+    [Theory]
+    [InlineData(-5, 10)]
+    [InlineData(9, 10)]
+    [InlineData(10, 10)]
+    [InlineData(70, 70)]
+    [InlineData(100, 100)]
+    [InlineData(101, 100)]
+    [InlineData(400, 100)]
+    public void The_sound_volume_stays_in_range_after_a_reopen(int stored, int played)
+    {
+        var settings = new AppSettings(_path);
+
+        settings.Update(settings.Data with { DictationSoundVolume = stored });
+
+        new AppSettings(_path).Data.ResolvedDictationSoundVolume.ShouldBe(played);
+    }
+
+    [Fact]
     public void Corrupt_settings_fall_back_to_defaults_rather_than_failing_to_launch()
     {
         File.WriteAllText(_path, "{ not json at all");

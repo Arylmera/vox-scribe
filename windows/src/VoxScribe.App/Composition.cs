@@ -147,6 +147,9 @@ public sealed class Composition : IAsyncDisposable
             const int VkEscape = 0x1B;
             var cancelHotkey = PlatformFactory.CreateHotkeySource(VkEscape);
 
+            // Cue failures go to the log only, like read-aloud below: the stop cue can fail once the pill is idle.
+            var player = PlatformFactory.CreateAudioPlayer();
+
             engine = new DictationEngine(
                 capture!, hotkey!, transcriber, injector!,
                 () => dictionary.Entries,
@@ -158,6 +161,10 @@ public sealed class Composition : IAsyncDisposable
                 editHotkey: editHotkey,
                 voiceChat: injector is IKeySender keys
                     ? new VoiceChatMuter(keys, () => settings.Data.MuteVoiceChat, ReportFailure)
+                    : null,
+                cues: player is not null
+                    ? new DictationCues(player, () => settings.Data.DictationSounds,
+                        () => settings.Data.ResolvedDictationSoundVolume, Program.LogNotice)
                     : null);
 
             // Right Shift and Left Shift + Right Shift both satisfy the shorter chord. Each
@@ -243,7 +250,7 @@ public sealed class Composition : IAsyncDisposable
             // the hooks are subscribed directly, so the engine's own behaviour is untouched.
             // Escape is observed, not swallowed: it still reaches the focused app (and
             // interrupts Claude Code if it is still answering).
-            if (PlatformFactory.CreateAudioPlayer() is { } player)
+            if (player is not null)
             {
                 readAloud = new ReadAloud(() => settings.Data, player);
                 // The log only, not the engine's notice: the pill is hidden while idle, and a

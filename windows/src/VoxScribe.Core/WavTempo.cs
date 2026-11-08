@@ -56,6 +56,31 @@ public static class WavTempo
         return Build(samples, Rate);
     }
 
+    /// <summary>The start-of-recording cue, a soft glide up, at <paramref name="volume"/> percent.</summary>
+    public static byte[] RisingCue(int volume) => Cue(220, 330, volume);
+
+    /// <summary>The end-of-recording cue, a soft glide down, at <paramref name="volume"/> percent.</summary>
+    public static byte[] FallingCue(int volume) => Cue(330, 220, volume);
+
+    /// <summary>A plain sine that fades in and out, low and quiet so it stays round and off the microphone.</summary>
+    private static byte[] Cue(double fromHertz, double toHertz, int volume)
+    {
+        const int Rate = 24000;
+        const double FullPeak = 6000;
+        var peak = FullPeak * volume / 100;
+        var samples = new float[Rate * 3 / 20];
+        var phase = 0.0;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var progress = (double)i / (samples.Length - 1);
+            phase += 2 * Math.PI * (fromHertz + ((toHertz - fromHertz) * progress)) / Rate;
+            var envelope = 0.5 - (0.5 * Math.Cos(2 * Math.PI * progress));
+            samples[i] = (float)(peak * envelope * Math.Sin(phase));
+        }
+
+        return Build(samples, Rate);
+    }
+
     private static float[] Stretch(float[] x, int sampleRate, double rate)
     {
         var frame = (int)(sampleRate * FrameSeconds);

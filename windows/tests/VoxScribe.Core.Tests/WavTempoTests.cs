@@ -78,4 +78,104 @@ public sealed class WavTempoTests
     {
         Seconds(WavTempo.Apply(Tone(220, 0.02), 1.1)).ShouldBe(0.02, 0.001);
     }
+
+    private static short[] Samples(byte[] wav)
+    {
+        var samples = new short[(wav.Length - 44) / 2];
+        for (var i = 0; i < samples.Length; i++)
+            samples[i] = BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(44 + (i * 2)));
+        return samples;
+    }
+
+    private static double Peak(ReadOnlySpan<short> samples)
+    {
+        var peak = 0;
+        foreach (var sample in samples) peak = Math.Max(peak, Math.Abs((int)sample));
+        return peak;
+    }
+
+    /// <summary>Upward zero crossings per second across one stretch of the clip.</summary>
+    private static double PitchOf(short[] samples, double from, double to)
+    {
+        int start = (int)(samples.Length * from), end = (int)(samples.Length * to), crossings = 0;
+        for (var i = start; i < end; i++)
+            if (samples[i] < 0 && samples[i + 1] >= 0) crossings++;
+        return crossings / ((end - start) / (double)Rate);
+    }
+
+    private const int DefaultVolume = 50;
+
+    public static TheoryData<byte[]> Cues => new() { WavTempo.RisingCue(DefaultVolume), WavTempo.FallingCue(DefaultVolume) };
+
+    [Theory]
+    [MemberData(nameof(Cues))]
+    public void A_cue_is_short_and_fades_in_and_out_without_a_click(byte[] cue)
+    {
+        var samples = Samples(cue);
+        var edge = samples.Length / 50;
+
+        Seconds(cue).ShouldBeInRange(0.12, 0.18);
+        Math.Abs((int)samples[0]).ShouldBeLessThanOrEqualTo(1);
+        Math.Abs((int)samples[^1]).ShouldBeLessThanOrEqualTo(1);
+        Peak(samples.AsSpan(0, edge)).ShouldBeLessThan(Peak(samples) / 20);
+        Peak(samples.AsSpan(samples.Length - edge)).ShouldBeLessThan(Peak(samples) / 20);
+    }
+
+    [Theory]
+    [MemberData(nameof(Cues))]
+    public void A_cue_is_far_quieter_than_the_alert(byte[] cue)
+    {
+        Peak(Samples(cue)).ShouldBeInRange(2000, 3500);
+        Peak(Samples(cue)).ShouldBeLessThan(Peak(Samples(WavTempo.FallingTone())) / 4);
+    }
+
+    [Fact]
+    public void The_cues_stay_low_rising_at_the_start_and_falling_at_the_stop()
+    {
+        var rising = Samples(WavTempo.RisingCue(DefaultVolume));
+        var falling = Samples(WavTempo.FallingCue(DefaultVolume));
+
+        foreach (var cue in new[] { rising, falling })
+        {
+            PitchOf(cue, 0.1, 0.9).ShouldBe(275, 15);
+            PitchOf(cue, 0.15, 0.5).ShouldBeInRange(220, 330);
+            PitchOf(cue, 0.5, 0.85).ShouldBeInRange(220, 330);
+        }
+
+        PitchOf(rising, 0.15, 0.5).ShouldBeLessThan(PitchOf(rising, 0.5, 0.85));
+        PitchOf(falling, 0.15, 0.5).ShouldBeGreaterThan(PitchOf(falling, 0.5, 0.85));
+    }
+
+    [Theory]
+    [InlineData(10, 600)]
+    [InlineData(50, 3000)]
+    [InlineData(100, 6000)]
+    public void A_cue_peaks_in_proportion_to_its_volume(int volume, double peak)
+    {
+        Peak(Samples(WavTempo.RisingCue(volume))).ShouldBe(peak, peak * 0.02);
+        Peak(Samples(WavTempo.FallingCue(volume))).ShouldBe(peak, peak * 0.02);
+    }
+
+    [Fact]
+    public void The_loudest_cue_stays_well_under_the_alert()
+    {
+        Peak(Samples(WavTempo.RisingCue(100))).ShouldBeLessThan(Peak(Samples(WavTempo.FallingTone())) / 2);
+    }
+
+    /// <summary>
+    /// The numbers AGENTS.md quotes. Above the floor a captured cue reads as speech. The floor
+    /// is the segmenter's own, so moving it or the volume scale turns this red.
+    /// </summary>
+    [Theory]
+    [InlineData(10, 2.2)]
+    [InlineData(50, 16.2)]
+    [InlineData(100, 22.2)]
+    public void The_start_cue_needs_this_much_loss_to_fall_under_the_silence_floor(int volume, double decibels)
+    {
+        var level = Samples(WavTempo.RisingCue(volume)).Select(s => s / 32768f).ToArray();
+        float[] Heard(double loss) => [.. level.Select(s => s * (float)Math.Pow(10, -loss / 20))];
+
+        StreamingSegmenter.HasSpeech(Heard(decibels - 0.5)).ShouldBeTrue();
+        StreamingSegmenter.HasSpeech(Heard(decibels + 0.5)).ShouldBeFalse();
+    }
 }

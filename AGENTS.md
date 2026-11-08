@@ -248,6 +248,16 @@ VoxScribe still hears: the tests only see a fake key sender. Known limit, no cod
 elevated focused window may block the injected key, so Discord may not mute, or stay muted
 until the next dictation or start.
 
+**The dictation sounds are quiet on purpose, and the microphone is not shielded from them.**
+`DictationCues` does not delay capture or drop audio, because either would cost the first
+syllable. Only the tone's level keeps a start cue out of the transcript. Between the file and the
+microphone, the path must lose 16 dB at the default volume of 50 and 22 dB at 100 for the cue to
+stay under `StreamingSegmenter.SilenceFloor`, and a test pins both figures. The slider's top
+costs 6 dB of that margin, and a real room may not give either. A cue that does pass the floor
+counts as speech, so an empty tap reaches the recogniser and a toggle dictation can auto-stop
+early. Nobody has tried this on real speakers yet: tap the shortcut in silence, at normal volume,
+with the slider at 50 and at 100, and check that nothing is typed.
+
 Everything the platform layer touches is behind an interface and tested with fakes. The
 bindings themselves are not, and two real bugs — the hook singleton and the chord overlap —
 lived happily behind green tests because those tests drive the engine through

@@ -49,6 +49,27 @@ public sealed record SettingsData
     /// </summary>
     public bool MuteVoiceChat { get; init; }
 
+    /// <summary>Plays <see cref="DictationCues"/> when recording starts and stops. Off by default.</summary>
+    public bool DictationSounds { get; init; }
+
+    /// <summary>The quietest <see cref="DictationSoundVolume"/> in effect.</summary>
+    public const int MinDictationSoundVolume = 10;
+
+    /// <summary>The loudest <see cref="DictationSoundVolume"/> in effect.</summary>
+    public const int MaxDictationSoundVolume = 100;
+
+    /// <summary>
+    /// Percent. Read through <see cref="ResolvedDictationSoundVolume"/>, which keeps a
+    /// hand-edited file in range. A setter, not init: the source-generated reader writes 0 to
+    /// an init property the file does not mention, which would skip this default.
+    /// </summary>
+    public int DictationSoundVolume { get; set; } = 50;
+
+    /// <summary>The volume to play at, whatever the file says.</summary>
+    [JsonIgnore]
+    public int ResolvedDictationSoundVolume =>
+        Math.Clamp(DictationSoundVolume, MinDictationSoundVolume, MaxDictationSoundVolume);
+
     /// <summary>Where the speech model lives, or null to search the default locations.</summary>
     public string? ModelDirectory { get; init; }
 

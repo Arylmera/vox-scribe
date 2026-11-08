@@ -27,4 +27,45 @@ public sealed class ShortcutsSectionTests
 
         settings.Data.MuteVoiceChat.ShouldBeTrue();
     }
+
+    [AvaloniaFact]
+    public void The_sounds_toggle_is_off_and_saves()
+    {
+        var settings = new AppSettings(Path.Combine(Path.GetTempPath(), $"vox-{Guid.NewGuid():N}.json"));
+        var keys = Enum.GetValues<ShortcutSlot>().ToDictionary(s => s, _ => new TransportKey());
+        var section = ShortcutsSection.Build(settings, settings.Update, keys, new TextBlock());
+
+        var toggle = section.GetLogicalDescendants().OfType<CheckBox>().Single(b =>
+            b.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "Play a sound when recording starts and stops"));
+        toggle.IsChecked.ShouldBe(false);
+
+        toggle.IsChecked = true;
+
+        settings.Data.DictationSounds.ShouldBeTrue();
+    }
+
+    [AvaloniaFact]
+    public void The_volume_slider_follows_the_toggle_and_saves()
+    {
+        var settings = new AppSettings(Path.Combine(Path.GetTempPath(), $"vox-{Guid.NewGuid():N}.json"));
+        var keys = Enum.GetValues<ShortcutSlot>().ToDictionary(s => s, _ => new TransportKey());
+        var section = ShortcutsSection.Build(settings, settings.Update, keys, new TextBlock());
+
+        var slider = section.GetLogicalDescendants().OfType<Slider>().Single();
+        var toggle = section.GetLogicalDescendants().OfType<CheckBox>().Single(b =>
+            b.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "Play a sound when recording starts and stops"));
+        slider.Value.ShouldBe(50);
+        slider.Minimum.ShouldBe(SettingsData.MinDictationSoundVolume);
+        slider.Maximum.ShouldBe(SettingsData.MaxDictationSoundVolume);
+        slider.IsEnabled.ShouldBeFalse();
+
+        toggle.IsChecked = true;
+        slider.IsEnabled.ShouldBeTrue();
+
+        slider.Value = 80;
+        settings.Data.DictationSoundVolume.ShouldBe(80);
+
+        toggle.IsChecked = false;
+        slider.IsEnabled.ShouldBeFalse();
+    }
 }

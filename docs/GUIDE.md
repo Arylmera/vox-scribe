@@ -129,7 +129,7 @@ dictations (`kubernets → kubernetes`), it appears at the top of the list with 
 
 | Section | What's there |
 |---|---|
-| SHORTCUTS | Raw, cleanup, undo and command chords, the command window title, toggle mode, mute voice chat while dictating (off). Escape while binding cancels — on the optional slots it *unbinds*. Every shortcut works the moment it is recorded. |
+| SHORTCUTS | Raw, cleanup, undo and command chords, the command window title, toggle mode, mute voice chat while dictating (off), a sound when recording starts and stops (off) and its volume. Escape while binding cancels — on the optional slots it *unbinds*. Every shortcut works the moment it is recorded. |
 | TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off) |
 | CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; the /parle and /say read-aloud toggle |
 | SPEECH | Microphone, local model status and its DOWNLOAD MODEL button, or a remote OpenAI-compatible transcription endpoint + model + API key |
@@ -159,6 +159,14 @@ never touches its audio. To set it up:
    F24, Discord caught the held key and the keybind will not fire on F24. Record it again: in
    toggle mode, tap the shortcut and let go at once; in hold-to-talk mode, let go of the
    shortcut to stop, which lifts F24 last.
+
+**Hearing when recording starts and stops.** SHORTCUTS → *Play a sound when recording starts
+and stops* plays a soft low tone: rising at the start, falling at the end, on every shortcut.
+Escape counts as an end. *Sound volume* below it sets the level, from 10 to 100 percent; the
+default is 50, and a change applies at the next sound. The microphone opens at once and does
+not wait for the tone, so you can speak straight away. The tone is quiet so that speakers do not
+reach the transcript, and a higher volume makes that more likely. If text appears that you did
+not say, lower the slider or the speakers, or use a headset.
 
 **API keys are encrypted** with Windows DPAPI before they touch `settings.json`; they are
 never stored in plain text.
