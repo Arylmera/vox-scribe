@@ -58,8 +58,10 @@ public sealed class SendInputTextInjector : ITextInjector, IKeySender
     private const uint KEYEVENTF_UNICODE = 0x0004;
 
     private const int VK_CONTROL = 0x11;
-    private const int VK_SHIFT = 0x10;
-    private const int VK_MENU = 0x12;
+    private const int VK_LSHIFT = 0xA0;
+    private const int VK_RSHIFT = 0xA1;
+    private const int VK_LMENU = 0xA4;
+    private const int VK_RMENU = 0xA5;
     private const int VK_LWIN = 0x5B;
     private const int VK_RWIN = 0x5C;
     private const int VK_V = 0x56;
@@ -476,11 +478,17 @@ public sealed class SendInputTextInjector : ITextInjector, IKeySender
     /// Microsoft: "This function does not reset the keyboard's current state. Any keys that
     /// are already pressed when the function is called might interfere." A user resting on
     /// Shift would otherwise get Ctrl+Shift+<c>key</c> — a different command entirely in some apps.
+    /// <para>
+    /// Each modifier is probed, lifted and put back by its <i>side-specific</i> code. The
+    /// neutral <c>VK_SHIFT</c> maps to Left Shift's scan code, so lifting it while Right Shift
+    /// was held lifted nothing, and putting it back pressed a Left Shift that no key-up ever
+    /// balanced: Shift stuck down until the On-Screen Keyboard released it.
+    /// </para>
     /// </remarks>
     private static bool PressCtrl(int virtualKey)
     {
         var held = new List<int>();
-        foreach (var key in new[] { VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN })
+        foreach (var key in new[] { VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN })
         {
             if ((GetAsyncKeyState(key) & 0x8000) != 0) held.Add(key);
         }
