@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using VoxScribe.Abstractions;
 using VoxScribe.Dictionary;
@@ -205,7 +205,7 @@ public sealed class DictationEngine : IAsyncDisposable
     /// <param name="voiceChat">Optional. Muted for as long as the microphone records.</param>
     /// <param name="cues">Optional. Sounds when recording starts and stops.</param>
     /// <param name="orcaHotkey">
-    /// Optional fifth shortcut: records like the others, but the finished text goes to
+    /// Optional sixth shortcut: records like the others, but the finished text goes to
     /// <see cref="DeliverToOrca"/> — an Orca chat — and nothing is typed or focused. Tidied
     /// first when <see cref="Cleanup"/> is set.
     /// </param>

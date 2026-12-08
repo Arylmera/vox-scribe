@@ -31,12 +31,18 @@ public sealed class OrcaCli : IOrcaClient
     /// <inheritdoc />
     public async Task<string?> SendAsync(string sessionId, string text, CancellationToken cancellationToken)
     {
-        var (code, output, error) = await RunAsync(
-            ["agent", "send", "--id", $"orca_session_id:{sessionId}", "--text", text], cancellationToken).ConfigureAwait(false);
+        var (code, output, error) = await RunAsync(SendArguments(sessionId, text), cancellationToken).ConfigureAwait(false);
         if (code == 0) return null;
         var why = error.Length > 0 ? error : output;
         return why.Length > 0 ? FirstLine(why) : $"orca exited with {code}";
     }
+
+    /// <summary>
+    /// The <c>orca agent send</c> arguments. Values are joined to their flag with <c>=</c>: a
+    /// dictation that starts with <c>--</c> (say "--now") would otherwise be read as a flag.
+    /// </summary>
+    public static IReadOnlyList<string> SendArguments(string sessionId, string text) =>
+        ["agent", "send", $"--id=orca_session_id:{sessionId}", $"--text={text}"];
 
     /// <inheritdoc />
     public async Task<string?> DescribeAsync(string sessionId, CancellationToken cancellationToken)

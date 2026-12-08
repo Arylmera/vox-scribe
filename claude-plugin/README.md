@@ -17,14 +17,16 @@ Companion to the Vox-Scribe app (Windows). The app does the work; this plugin on
     Needs the module.
     Claude Code frames a dictation with "The voxscribe plugin sent a message": it wraps every prompt a
     plugin submits, before any hook answers, so a hook cannot remove it (tested on 2.1.309).
-- In an Orca chat, a `UserPromptSubmit` hook (`hooks/orca-prompt.ps1`) records which chat you write in,
-  in `%LOCALAPPDATA%\VoxScribe\orca\prompts.jsonl`. Vox-Scribe's Orca shortcut sends its dictation to
-  that chat. Outside Orca the hook exits at once and writes nothing. It never prints or blocks.
   - In the desktop app the band takes the Instrument look of the Cogitator band above it: the state
     as a chip ringed in Monokai Pro (green ready, cyan targeted, red listening, purple transcribing),
     `cibler · parler` and `lire fr · en` each grouped in one rounded segment, emoji dropped.
     A terminal keeps the pill and the plain buttons.
   - No band means the app is not running (gone at once when it closes, within 6 s if it stops answering); it comes back when the app starts.
+- In an Orca chat, a `UserPromptSubmit` hook (`hooks/orca-prompt.ps1`) records which chat you write in,
+  so that Vox-Scribe's Orca shortcut can send its dictation to that chat. It appends the chat's id, the
+  time and the **first 120 characters of each prompt** to `%LOCALAPPDATA%\VoxScribe\orca\prompts.jsonl`,
+  in plain text, kept to about 1 MB. Outside Orca the hook exits at once and writes nothing. It runs in
+  the background, and it never prints or blocks.
 
 ## The band in a terminal
 

@@ -20,7 +20,7 @@ internal enum SettingsTab
     /// <summary>Model, device, remote STT.</summary>
     Speech,
 
-    /// <summary>The four chords.</summary>
+    /// <summary>The chords a user can record.</summary>
     Shortcuts,
 
     /// <summary>The Claude Code plugin and the command window.</summary>

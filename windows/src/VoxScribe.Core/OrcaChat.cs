@@ -74,10 +74,12 @@ public sealed partial class OrcaChat
 
     /// <summary>
     /// Whether a prompt was written by Orca, not by you: a worker's dispatch preamble, or
-    /// orchestration mail delivered to a chat.
+    /// orchestration mail delivered to a chat, or the resume prompt Orca sends to every chat it
+    /// cut off when it restarts. Orca's own copy of this rule lives in its <c>app.asar</c>.
     /// </summary>
     public static bool IsFromOrca(string head) =>
         head.StartsWith("──── From:", StringComparison.Ordinal)
+        || head.StartsWith("Orca restarted", StringComparison.Ordinal)
         || head.StartsWith("You are working inside Orca", StringComparison.Ordinal)
         || head.Contains("You are a dispatched worker", StringComparison.Ordinal);
 

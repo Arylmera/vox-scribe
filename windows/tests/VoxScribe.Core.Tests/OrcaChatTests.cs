@@ -63,6 +63,31 @@ public sealed class OrcaChatTests : IDisposable
         ]).ShouldBe("mine");
     }
 
+    /// <summary>After a restart Orca resumes every chat it cut off: none of them is where you wrote.</summary>
+    [Theory]
+    [InlineData("Orca restarted, so your previous reply was cut off. Continue.")]
+    [InlineData("Orca restarted. Resume the original unfinished user task.")]
+    public void A_restart_resume_is_skipped(string head)
+    {
+        OrcaChat.LastChat([
+            Line("mine", 100, "fais la review"),
+            Line("resumed", 200, head),
+        ]).ShouldBe("mine");
+    }
+
+    /// <summary>A dictation that starts with "--now" must stay text, never become a flag.</summary>
+    [Theory]
+    [InlineData("--now hello")]
+    [InlineData("--help")]
+    [InlineData("-x")]
+    public void A_dictation_never_reads_as_a_flag(string text)
+    {
+        var args = OrcaCli.SendArguments("abc", text);
+
+        args.ShouldBe(["agent", "send", "--id=orca_session_id:abc", $"--text={text}"]);
+        args.Skip(2).ShouldAllBe(a => a.StartsWith("--id=", StringComparison.Ordinal) || a.StartsWith("--text=", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("not json")]
