@@ -174,6 +174,7 @@ internal sealed class SettingsPage : UserControl
         ShortcutSlot.Undo => _settings.Data.UndoKeys,
         ShortcutSlot.Command => _settings.Data.CommandKeys,
         ShortcutSlot.Edit => _settings.Data.EditKeys,
+        ShortcutSlot.Orca => _settings.Data.OrcaKeys,
         _ => null,
     };
 
@@ -188,6 +189,7 @@ internal sealed class SettingsPage : UserControl
             ShortcutSlot.Undo => data with { UndoKeys = chord },
             ShortcutSlot.Command => data with { CommandKeys = chord },
             ShortcutSlot.Edit => data with { EditKeys = chord },
+            ShortcutSlot.Orca => data with { OrcaKeys = chord },
             _ => data,
         });
     }

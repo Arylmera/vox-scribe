@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 using VoxScribe.Abstractions;
 using VoxScribe.Dictionary;
@@ -81,6 +81,7 @@ public sealed class DictationEngine : IAsyncDisposable
     private readonly IHotkeySource? _undoHotkey;
     private readonly IHotkeySource? _commandHotkey;
     private readonly IHotkeySource? _editHotkey;
+    private readonly IHotkeySource? _orcaHotkey;
     private readonly IFocusAnchor? _focusAnchor;
     private readonly VoiceChatMuter? _voiceChat;
     private readonly DictationCues? _cues;
@@ -203,6 +204,11 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </param>
     /// <param name="voiceChat">Optional. Muted for as long as the microphone records.</param>
     /// <param name="cues">Optional. Sounds when recording starts and stops.</param>
+    /// <param name="orcaHotkey">
+    /// Optional fifth shortcut: records like the others, but the finished text goes to
+    /// <see cref="DeliverToOrca"/> — an Orca chat — and nothing is typed or focused. Tidied
+    /// first when <see cref="Cleanup"/> is set.
+    /// </param>
     public DictationEngine(
         IAudioCapture capture,
         IHotkeySource hotkey,
@@ -217,7 +223,8 @@ public sealed class DictationEngine : IAsyncDisposable
         IHotkeySource? commandHotkey = null,
         IHotkeySource? editHotkey = null,
         VoiceChatMuter? voiceChat = null,
-        DictationCues? cues = null)
+        DictationCues? cues = null,
+        IHotkeySource? orcaHotkey = null)
     {
         _capture = capture;
         _hotkey = hotkey;
@@ -264,6 +271,13 @@ public sealed class DictationEngine : IAsyncDisposable
             editHotkey.Pressed += OnEditPressed;
             editHotkey.Released += OnReleased;
         }
+
+        if (orcaHotkey is not null)
+        {
+            _orcaHotkey = orcaHotkey;
+            orcaHotkey.Pressed += OnOrcaPressed;
+            orcaHotkey.Released += OnReleased;
+        }
     }
 
     /// <summary>
@@ -274,6 +288,15 @@ public sealed class DictationEngine : IAsyncDisposable
 
     /// <summary>Whether the utterance in progress is a command-mode one. Drives the badge.</summary>
     public bool CommandThisUtterance { get; private set; }
+
+    /// <summary>Whether the utterance in progress goes to an Orca chat. Drives the badge.</summary>
+    public bool OrcaThisUtterance { get; private set; }
+
+    /// <summary>
+    /// Sends a finished Orca-chord dictation to the last Orca chat you wrote in. Null leaves the
+    /// chord recording but sending nowhere, with a notice.
+    /// </summary>
+    public Func<string, CancellationToken, Task<(OrcaDelivery Outcome, string? Error)>>? DeliverToOrca { get; set; }
 
     /// <summary>
     /// The model load kicked off by <see cref="Start"/>; every segment waits on it before
@@ -314,6 +337,7 @@ public sealed class DictationEngine : IAsyncDisposable
         _undoHotkey?.Start();
         _commandHotkey?.Start();
         _editHotkey?.Start();
+        _orcaHotkey?.Start();
         return _hotkey.Start();
     }
 
@@ -327,6 +351,7 @@ public sealed class DictationEngine : IAsyncDisposable
         if (State != DictationState.Idle) return;
         _cleanThisUtterance = true;
         CommandThisUtterance = true;
+        OrcaThisUtterance = false;
         EditThisUtterance = false;
         _anchorRequested = false;
         _ = BeginAsync();
@@ -525,7 +550,7 @@ public sealed class DictationEngine : IAsyncDisposable
     /// effect on every raw dictation.
     /// </remarks>
     private bool InjectIncrementally =>
-        IncrementalInjection && !_cleanThisUtterance && !EditThisUtterance && !_anchoredThisUtterance && !CommandThisUtterance;
+        IncrementalInjection && !_cleanThisUtterance && !EditThisUtterance && !_anchoredThisUtterance && !CommandThisUtterance && !OrcaThisUtterance;
 
     /// <summary>
     /// Optional repair pass applied to the finished utterance before it is reported and
@@ -561,13 +586,16 @@ public sealed class DictationEngine : IAsyncDisposable
     public bool CleaningThisUtterance =>
         _cleanThisUtterance && Cleanup is not null;
 
-    private void OnPlainPressed(object? sender, EventArgs e) => Pressed(cleanup: false, command: false, edit: false, sender, e);
+    private void OnPlainPressed(object? sender, EventArgs e) => Pressed(cleanup: false, command: false, edit: false, orca: false, sender, e);
 
-    private void OnCleanupPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: false, edit: false, sender, e);
+    private void OnCleanupPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: false, edit: false, orca: false, sender, e);
 
     // A command is tidied when a cleaner exists — what reaches Claude should read well — and
     // it never anchors: the target is found by title at release, not remembered from press.
-    private void OnCommandPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: true, edit: false, sender, e);
+    private void OnCommandPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: true, edit: false, orca: false, sender, e);
+
+    // Tidied like a command, and never anchored: nothing is typed, Orca puts the text in the chat.
+    private void OnOrcaPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: false, edit: false, orca: true, sender, e);
 
     private void OnUndoPressed(object? sender, EventArgs e) => _ = UndoLastDictationAsync(CancellationToken.None);
 
@@ -576,7 +604,7 @@ public sealed class DictationEngine : IAsyncDisposable
     // configured is checked at release, in EditSelectionAsync — not here, so the chord
     // records like any other and the pill is visible when the explanation lands.
     private void OnEditPressed(object? sender, EventArgs e) =>
-        Pressed(cleanup: false, command: false, edit: true, sender, e);
+        Pressed(cleanup: false, command: false, edit: true, orca: false, sender, e);
 
     /// <summary>
     /// Chooses the mode, then runs the shared press path.
@@ -587,15 +615,17 @@ public sealed class DictationEngine : IAsyncDisposable
     /// letting either flip the mode mid-utterance would mean phrases already typed
     /// incrementally and then typed again, whole, at the end.
     /// </remarks>
-    private void Pressed(bool cleanup, bool command, bool edit, object? sender, EventArgs e)
+    private void Pressed(bool cleanup, bool command, bool edit, bool orca, object? sender, EventArgs e)
     {
         if (State == DictationState.Idle)
         {
-            command |= !edit && SendEverything?.Invoke() == true;
+            // Conversation mode claims every chord but the two that name their own target.
+            command |= !edit && !orca && SendEverything?.Invoke() == true;
             _cleanThisUtterance = cleanup;
             CommandThisUtterance = command;
+            OrcaThisUtterance = orca;
             EditThisUtterance = edit;
-            _anchorRequested = !command;
+            _anchorRequested = !command && !orca;
         }
 
         OnPressed(sender, e);
@@ -824,6 +854,12 @@ public sealed class DictationEngine : IAsyncDisposable
             return;
         }
 
+        if (OrcaThisUtterance)
+        {
+            await SendToOrcaAsync(text).ConfigureAwait(false);
+            return;
+        }
+
         await RestoreAnchorAsync().ConfigureAwait(false);
 
         if (await _injector.InjectAsync(text, CancellationToken.None).ConfigureAwait(false))
@@ -972,6 +1008,43 @@ public sealed class DictationEngine : IAsyncDisposable
 
         Journal.Record(text);
         await _injector.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Hands <paramref name="text"/> to the last Orca chat you wrote in. Nothing is typed and no
+    /// window comes forward, whatever happens: a failure is a notice, never a fallback to typing,
+    /// because the focused window is the game you are playing.
+    /// </summary>
+    private async Task SendToOrcaAsync(string text)
+    {
+        if (DeliverToOrca is not { } deliver)
+        {
+            ReportNotice("Orca is not set up — message not sent");
+            return;
+        }
+
+        (OrcaDelivery Outcome, string? Error) result;
+#pragma warning disable CA1031 // any failure of the CLI must stay inside Vox-Scribe
+        try
+        {
+            result = await deliver(text, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            result = (OrcaDelivery.Failed, e.Message);
+        }
+#pragma warning restore CA1031
+
+        // Never journalled: undo backspaces into the focused window, and this text is not there.
+        switch (result.Outcome)
+        {
+            case OrcaDelivery.NoTarget:
+                ReportNotice("No Orca chat yet — write in one first; message not sent");
+                break;
+            case OrcaDelivery.Failed:
+                ReportNotice($"Orca did not take the message — {result.Error ?? "unknown error"}");
+                break;
+        }
     }
 
     /// <summary>
@@ -1125,6 +1198,13 @@ public sealed class DictationEngine : IAsyncDisposable
             _editHotkey.Pressed -= OnEditPressed;
             _editHotkey.Released -= OnReleased;
             _editHotkey.Dispose();
+        }
+
+        if (_orcaHotkey is not null)
+        {
+            _orcaHotkey.Pressed -= OnOrcaPressed;
+            _orcaHotkey.Released -= OnReleased;
+            _orcaHotkey.Dispose();
         }
 
         if (_recording is not null)

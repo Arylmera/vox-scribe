@@ -7,7 +7,7 @@ using VoxScribe.Core;
 
 namespace VoxScribe.App.Views.Settings;
 
-/// <summary>The four chords a user can record.</summary>
+/// <summary>The chords a user can record.</summary>
 internal enum ShortcutSlot
 {
     /// <summary>Types the transcript as heard.</summary>
@@ -24,6 +24,9 @@ internal enum ShortcutSlot
 
     /// <summary>Rewrites the selection as the instruction says.</summary>
     Edit,
+
+    /// <summary>Sends the transcript to the last Orca chat you wrote in, without typing.</summary>
+    Orca,
 }
 
 /// <summary>The chords, toggle mode and the command target. The recorder buttons belong to the window.</summary>
@@ -31,6 +34,14 @@ internal static class ShortcutsSection
 {
     /// <summary>What one notch of the sound volume slider moves, in percent.</summary>
     private const int SoundVolumeStep = 10;
+
+    /// <summary>What the Orca chord does, in plain words: which chat it picks is the whole contract.</summary>
+    internal const string OrcaNote =
+        "Sends the transcript (tidied when a cleanup model is set) to the last Orca chat you "
+        + "wrote in. Orca's own workers are never picked. Nothing is typed and no window comes "
+        + "forward, so the app you are in — a game — keeps its focus. If that chat is busy, the "
+        + "message waits for its current answer. Needs the Vox-Scribe Claude Code plugin "
+        + "(CLAUDE tab). Escape unbinds.";
 
     /// <summary>Builds the section around the window's live chord recorders.</summary>
     public static Control Build(
@@ -73,6 +84,8 @@ internal static class ShortcutsSection
                 Panels.Note("Select text anywhere, hold this and say what to do with it — "
                     + "\"translate to English\", \"shorter\", \"fix the typos\". The selection is "
                     + "replaced; Undo puts it back. Uses the cleanup endpoint. Escape unbinds."),
+                Panels.Labelled("ORCA", keys[ShortcutSlot.Orca]),
+                Panels.Note(OrcaNote),
                 toggle,
                 autoStop,
                 Panels.Toggle("Mute voice chat while dictating", settings.Data.MuteVoiceChat,
