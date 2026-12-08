@@ -141,6 +141,7 @@ public sealed class Composition : IAsyncDisposable
             var undoHotkey = PlatformFactory.CreateHotkeySource(Chord(settings.Data.UndoKeys));
             var commandHotkey = PlatformFactory.CreateHotkeySource(Chord(settings.Data.CommandKeys));
             var editHotkey = PlatformFactory.CreateHotkeySource(Chord(settings.Data.EditKeys));
+            var orcaHotkey = PlatformFactory.CreateHotkeySource(Chord(settings.Data.OrcaKeys));
 
             // Escape throws a dictation away. The hook never swallows keys, so outside a
             // recording Escape still reaches whatever app has it — the engine ignores it.
@@ -165,7 +166,8 @@ public sealed class Composition : IAsyncDisposable
                 cues: player is not null
                     ? new DictationCues(player, () => settings.Data.DictationSounds,
                         () => settings.Data.ResolvedDictationSoundVolume, Program.LogNotice)
-                    : null);
+                    : null,
+                orcaHotkey: orcaHotkey);
 
             // Right Shift and Left Shift + Right Shift both satisfy the shorter chord. Each
             // hook is told the keys that belong only to a longer chord containing its own,
@@ -177,14 +179,16 @@ public sealed class Composition : IAsyncDisposable
                 var undo = Chord(settings.Data.UndoKeys);
                 var command = Chord(settings.Data.CommandKeys);
                 var edit = Chord(settings.Data.EditKeys);
+                var orca = Chord(settings.Data.OrcaKeys);
 
                 (IHotkeySource? Hook, int[] Own, int[]?[] Others)[] chords =
                 [
-                    (hotkey, raw, [clean, undo, command, edit]),
-                    (cleanupHotkey, clean, [raw, undo, command, edit]),
-                    (undoHotkey, undo, [raw, clean, command, edit]),
-                    (commandHotkey, command, [raw, clean, undo, edit]),
-                    (editHotkey, edit, [raw, clean, undo, command]),
+                    (hotkey, raw, [clean, undo, command, edit, orca]),
+                    (cleanupHotkey, clean, [raw, undo, command, edit, orca]),
+                    (undoHotkey, undo, [raw, clean, command, edit, orca]),
+                    (commandHotkey, command, [raw, clean, undo, edit, orca]),
+                    (editHotkey, edit, [raw, clean, undo, command, orca]),
+                    (orcaHotkey, orca, [raw, clean, undo, command, edit]),
                 ];
 
                 foreach (var (hook, own, others) in chords)
@@ -228,6 +232,10 @@ public sealed class Composition : IAsyncDisposable
 
             engine.Edit = BuildEdit();
 
+            // The Orca chord: the plugin hook logs which Orca chat you write in, and the CLI
+            // puts the dictation there. No window comes forward, so a game keeps its focus.
+            engine.DeliverToOrca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli()).TryDeliverAsync;
+
             // A freshly recorded shortcut must work right away — "restart to apply" reads
             // as "recording is broken". The hook reads Keys per event, so swapping the
             // array reference live is safe; so is flipping the toggle behaviour.
@@ -259,7 +267,7 @@ public sealed class Composition : IAsyncDisposable
                 readAloud.Failed += (_, message) => Program.LogNotice(message);
                 readAloud.Watch(ReadAloud.DefaultDirectory);
                 var reader = readAloud;
-                foreach (var key in new[] { hotkey, cleanupHotkey, commandHotkey, cancelHotkey, editHotkey })
+                foreach (var key in new[] { hotkey, cleanupHotkey, commandHotkey, cancelHotkey, editHotkey, orcaHotkey })
                 {
                     if (key is not null) key.Pressed += (_, _) => reader.Stop();
                 }

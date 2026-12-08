@@ -67,7 +67,7 @@ content and is anchored at its bottom-left corner; the face has a transparent ba
 only the mascot's own rectangle (96 x 112 while idle, wider with the bubble) blocks clicks.
 Its motion is quantised and driven by the 33 ms tick on purpose — see `ChibiMotion`.
 
-**Four chords, and the longer one wins.** Binding Right Shift for raw and Left Shift +
+**Six chords, and the longer one wins.** Binding Right Shift for raw and Left Shift +
 Right Shift for cleanup means both chords are satisfied by the second gesture. Each hook is
 given the keys that belong only to a longer chord containing its own (`Composition.Blockers`)
 and stands aside while any of them is held. Remove that and the shorter shortcut silently
@@ -79,9 +79,19 @@ to the first visible window whose title contains `CommandWindowTitle`, then Retu
 window matches, or it will not come forward, the engine posts a notice and types nothing —
 a prompt meant for Claude landing in the focused spreadsheet is the worse failure.
 
+**The Orca chord never types and never changes window.** It exists for dictating to Orca from
+inside a game. The plugin's `UserPromptSubmit` hook (`orca-prompt.ps1`) appends one line per
+prompt to `%LOCALAPPDATA%\VoxScribe\orca\prompts.jsonl`: `ORCA_AGENT_SESSION_ID`, the time
+and the first 120 characters. Outside an Orca chat it exits at once. `OrcaChat` picks the newest
+line you wrote. It skips Orca's own prompts, which are a worker's dispatch preamble and the
+`──── From:` orchestration mail a coordinator receives, so a worker is never the target.
+`OrcaCli` sends with `orca agent send`. Every failure is a notice, never a fallback to typing:
+the focused window is the game. Conversation mode does not take this chord. If Orca changes
+the wording of its preamble or mail, `OrcaChat.IsFromOrca` must follow.
+
 **The Claude Code plugin is almost empty on purpose.** `claude-plugin/` (listed by
 `.claude-plugin/marketplace.json`, so `/plugin marketplace add Arylmera/vox-scribe` works)
-holds `/parle`, `/say` and a PowerShell hook that only drops the transcript path and the
+holds `/parle`, `/say`, the Orca chord's prompt hook (above) and a PowerShell hook that only drops the transcript path and the
 command name into `%LOCALAPPDATA%\VoxScribe\speak\request.json`. Finding the reply
 (`ReadAloud.LastReply`), rewriting and speaking it all live in the app, where they are tested.
 The hook must stay Windows PowerShell 5.1 compatible and saved with a BOM.

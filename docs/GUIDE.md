@@ -36,6 +36,14 @@ submitted with Return. You do not need to be looking at that window. If no windo
 nothing is typed anywhere and the pill says so — a prompt meant for Claude must never land
 in a spreadsheet. The pill's badge reads `CMD`.
 
+**Orca chord.** Hold the Orca shortcut (Settings → SHORTCUTS → ORCA, not bound until you record
+one) and speak. On release, the transcript (tidied when a cleanup endpoint is set) goes to the
+**last Orca chat you wrote in**. Orca's workers are never picked. Nothing is typed and no window
+comes forward, so a game keeps its focus. If that chat is answering, the message waits until the
+answer ends. If you have not written in an Orca chat yet, or Orca refuses the message, nothing is
+sent anywhere and the pill says why. It needs the Vox-Scribe Claude Code plugin, whose hook
+records the chat you write in, and Orca's `orca` command. The pill's badge reads `ORCA`.
+
 **Toggle mode** (Settings → SHORTCUTS): press once to start, press again to stop, instead
 of holding the key down. Once you have spoken, **stop after silence** (3 s by default, 1–10 s or
 Off) ends the dictation on its own, as a second press would.
@@ -129,7 +137,7 @@ dictations (`kubernets → kubernetes`), it appears at the top of the list with 
 
 | Section | What's there |
 |---|---|
-| SHORTCUTS | Raw, cleanup, undo and command chords, the command window title, toggle mode, mute voice chat while dictating (off), a sound when recording starts and stops (off) and its volume. Escape while binding cancels — on the optional slots it *unbinds*. Every shortcut works the moment it is recorded. |
+| SHORTCUTS | Raw, cleanup, undo, command, edit and Orca chords, the command window title, toggle mode, mute voice chat while dictating (off), a sound when recording starts and stops (off) and its volume. Escape while binding cancels — on the optional slots it *unbinds*. Every shortcut works the moment it is recorded. |
 | TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off) |
 | CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; the /parle and /say read-aloud toggle |
 | SPEECH | Microphone, local model status and its DOWNLOAD MODEL button, or a remote OpenAI-compatible transcription endpoint + model + API key |

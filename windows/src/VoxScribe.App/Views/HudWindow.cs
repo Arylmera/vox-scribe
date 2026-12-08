@@ -150,6 +150,7 @@ public sealed class HudWindow : Window
 
     private string Mode() =>
         _engine.CommandThisUtterance ? "CMD"
+        : _engine.OrcaThisUtterance ? "ORCA"
         : _engine.EditThisUtterance ? "EDIT"
         : _engine.CleaningThisUtterance ? "CLEAN" : "RAW";
 

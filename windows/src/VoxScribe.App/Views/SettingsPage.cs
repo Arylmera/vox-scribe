@@ -20,7 +20,7 @@ internal enum SettingsTab
     /// <summary>Model, device, remote STT.</summary>
     Speech,
 
-    /// <summary>The four chords.</summary>
+    /// <summary>The chords a user can record.</summary>
     Shortcuts,
 
     /// <summary>The Claude Code plugin and the command window.</summary>
@@ -88,7 +88,9 @@ internal sealed class SettingsPage : UserControl
         // be parented once — swapping tabs re-hosts these instances.
         _sections[SettingsTab.General] = GeneralSection.Build(_settings, Save);
         _sections[SettingsTab.Speech] = SpeechSection.Build(_settings, Save);
-        _sections[SettingsTab.Shortcuts] = ShortcutsSection.Build(_settings, Save, _keys, _keyWarning);
+        var orca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli());
+        _sections[SettingsTab.Shortcuts] = ShortcutsSection.Build(_settings, Save, _keys, _keyWarning,
+            () => orca.DescribeTargetAsync(CancellationToken.None));
         _sections[SettingsTab.Claude] = ClaudeSection.Build(_settings, Save, ClaudePlugin.RunAsync);
         _sections[SettingsTab.Typing] = TypingSection.Build(_settings, Save);
         _sections[SettingsTab.Cleanup] = CleanupSection.Build(_settings, Save);
@@ -174,6 +176,7 @@ internal sealed class SettingsPage : UserControl
         ShortcutSlot.Undo => _settings.Data.UndoKeys,
         ShortcutSlot.Command => _settings.Data.CommandKeys,
         ShortcutSlot.Edit => _settings.Data.EditKeys,
+        ShortcutSlot.Orca => _settings.Data.OrcaKeys,
         _ => null,
     };
 
@@ -188,6 +191,7 @@ internal sealed class SettingsPage : UserControl
             ShortcutSlot.Undo => data with { UndoKeys = chord },
             ShortcutSlot.Command => data with { CommandKeys = chord },
             ShortcutSlot.Edit => data with { EditKeys = chord },
+            ShortcutSlot.Orca => data with { OrcaKeys = chord },
             _ => data,
         });
     }

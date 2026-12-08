@@ -22,6 +22,11 @@ Companion to the Vox-Scribe app (Windows). The app does the work; this plugin on
     `cibler · parler` and `lire fr · en` each grouped in one rounded segment, emoji dropped.
     A terminal keeps the pill and the plain buttons.
   - No band means the app is not running (gone at once when it closes, within 6 s if it stops answering); it comes back when the app starts.
+- In an Orca chat, a `UserPromptSubmit` hook (`hooks/orca-prompt.ps1`) records which chat you write in,
+  so that Vox-Scribe's Orca shortcut can send its dictation to that chat. It appends the chat's id, the
+  time and the **first 120 characters of each prompt** to `%LOCALAPPDATA%\VoxScribe\orca\prompts.jsonl`,
+  in plain text, kept to about 1 MB. Outside Orca the hook exits at once and writes nothing. It runs in
+  the background, and it never prints or blocks.
 
 ## The band in a terminal
 

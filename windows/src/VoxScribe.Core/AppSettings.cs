@@ -152,6 +152,12 @@ public sealed record SettingsData
     /// <summary>The Edit chord: rewrites the selection as the spoken instruction says. Null = unbound.</summary>
     public int[]? EditKeys { get; init; }
 
+    /// <summary>
+    /// The Orca chord: the dictation (tidied when a cleanup endpoint is set) is sent to the last
+    /// Orca chat you wrote in, without typing or changing window. Null or empty = unbound.
+    /// </summary>
+    public int[]? OrcaKeys { get; init; }
+
     /// <summary>Title fragment that identifies the command-mode target window.</summary>
     public string CommandWindowTitle { get; set; } = "Claude";
 
