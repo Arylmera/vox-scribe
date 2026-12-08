@@ -45,6 +45,22 @@ public sealed class ShortcutsSectionTests
     }
 
     [AvaloniaFact]
+    public void The_orca_chord_says_in_plain_words_which_chat_it_picks()
+    {
+        var settings = new AppSettings(Path.Combine(Path.GetTempPath(), $"vox-{Guid.NewGuid():N}.json"));
+        var keys = Enum.GetValues<ShortcutSlot>().ToDictionary(s => s, _ => new TransportKey());
+        var section = ShortcutsSection.Build(settings, settings.Update, keys, new TextBlock(),
+            () => Task.FromResult("Target: vox-scribe · Orca chord"));
+        var window = new Window { Content = section };
+        window.Show();
+
+        var texts = section.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        texts.ShouldContain(t => t != null && t.Contains("last Orca chat you wrote in") && t.Contains("workers are never picked"));
+        texts.ShouldContain("Target: vox-scribe · Orca chord");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void The_volume_slider_follows_the_toggle_and_saves()
     {
         var settings = new AppSettings(Path.Combine(Path.GetTempPath(), $"vox-{Guid.NewGuid():N}.json"));

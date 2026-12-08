@@ -19,7 +19,7 @@ public sealed class OrcaChatTests : IDisposable
     private static string Line(string session, long ts, string head) =>
         $$"""{"orca_session_id":"{{session}}","ts":{{ts}},"head":{{System.Text.Json.JsonSerializer.Serialize(head)}}}""";
 
-    private sealed class FakeSender(string? error = null) : IOrcaSender
+    private sealed class FakeSender(string? error = null, string? name = null) : IOrcaClient
     {
         public List<(string Session, string Text)> Sent { get; } = [];
 
@@ -28,6 +28,9 @@ public sealed class OrcaChatTests : IDisposable
             Sent.Add((sessionId, text));
             return Task.FromResult(error);
         }
+
+        public Task<string?> DescribeAsync(string sessionId, CancellationToken cancellationToken) =>
+            Task.FromResult(name);
     }
 
     [Fact]
@@ -112,6 +115,52 @@ public sealed class OrcaChatTests : IDisposable
 
         outcome.ShouldBe(OrcaDelivery.Failed);
         error.ShouldBe("chat not found");
+    }
+
+    [Fact]
+    public async Task Settings_names_the_target_chat()
+    {
+        File.WriteAllText(Path.Combine(_dir, "prompts.jsonl"), Line("abc", 1, "x") + "\n");
+
+        (await new OrcaChat(_dir, new FakeSender(name: "vox-scribe · Orca chord")).DescribeTargetAsync(CancellationToken.None))
+            .ShouldBe("Target: vox-scribe · Orca chord");
+        (await new OrcaChat(_dir, new FakeSender()).DescribeTargetAsync(CancellationToken.None))
+            .ShouldContain("abc");
+    }
+
+    [Fact]
+    public async Task Settings_says_when_there_is_no_target()
+    {
+        (await new OrcaChat(_dir, new FakeSender(name: "never asked")).DescribeTargetAsync(CancellationToken.None))
+            .ShouldContain("none yet");
+    }
+
+    private const string AgentList = """
+        {"id":"x","ok":true,"result":{"agents":[
+          {"orcaSessionId":"other","repo":"Terra","title":"Plans"},
+          {"orcaSessionId":"57af","repo":"vox-scribe","title":"Pour l'instant on a différents paramètres\ndans Voxcribe et je me demandais si ça serait possible"}
+        ]}}
+        """;
+
+    [Fact]
+    public void The_agent_list_gives_repo_and_a_short_title()
+    {
+        var name = OrcaCli.Describe(AgentList, "57af");
+
+        name.ShouldNotBeNull();
+        name.ShouldStartWith("vox-scribe · Pour l'instant on a différents paramètres dans");
+        name.ShouldEndWith("…");
+        name.ShouldNotContain("\n");
+        OrcaCli.Describe(AgentList, "other").ShouldBe("Terra · Plans");
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    public void An_unknown_chat_or_answer_describes_nothing(string session)
+    {
+        OrcaCli.Describe(AgentList, session).ShouldBeNull();
+        OrcaCli.Describe("not json", "57af").ShouldBeNull();
+        OrcaCli.Describe("""{"ok":false}""", "57af").ShouldBeNull();
     }
 
     /// <summary>The log only grows; past 1 MB it is cut to its tail, and the newest line survives.</summary>

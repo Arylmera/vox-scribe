@@ -44,9 +44,18 @@ internal static class ShortcutsSection
         + "(CLAUDE tab). Escape unbinds.";
 
     /// <summary>Builds the section around the window's live chord recorders.</summary>
+    /// <param name="settings">The settings the section reads.</param>
+    /// <param name="save">Persists a change.</param>
+    /// <param name="keys">The window's live chord recorders, one per slot.</param>
+    /// <param name="warning">Shown under the raw chord when it is a risky key.</param>
+    /// <param name="orcaTarget">
+    /// Says which Orca chat the Orca chord sends to now. Asked each time the section is shown,
+    /// because the target moves with every prompt you write. Null shows nothing.
+    /// </param>
     public static Control Build(
         AppSettings settings, Action<SettingsData> save,
-        IReadOnlyDictionary<ShortcutSlot, TransportKey> keys, TextBlock warning)
+        IReadOnlyDictionary<ShortcutSlot, TransportKey> keys, TextBlock warning,
+        Func<Task<string>>? orcaTarget = null)
     {
         var toggle = Panels.Toggle("Toggle mode — press once to start, press again to stop",
             settings.Data.PushToTalkToggle,
@@ -86,6 +95,7 @@ internal static class ShortcutsSection
                     + "replaced; Undo puts it back. Uses the cleanup endpoint. Escape unbinds."),
                 Panels.Labelled("ORCA", keys[ShortcutSlot.Orca]),
                 Panels.Note(OrcaNote),
+                OrcaTarget(orcaTarget),
                 toggle,
                 autoStop,
                 Panels.Toggle("Mute voice chat while dictating", settings.Data.MuteVoiceChat,
@@ -96,6 +106,21 @@ internal static class ShortcutsSection
                 SoundVolume(settings, save, sounds),
             },
         });
+    }
+
+    /// <summary>The Orca chord's current target, refreshed whenever the section is shown.</summary>
+    private static TextBlock OrcaTarget(Func<Task<string>>? describe)
+    {
+        var note = Panels.Note(string.Empty);
+        note.IsVisible = describe is not null;
+        if (describe is null) return note;
+
+        note.AttachedToVisualTree += async (_, _) =>
+        {
+            note.Text = "Target: looking…";
+            note.Text = await describe().ConfigureAwait(true);
+        };
+        return note;
     }
 
     /// <summary>How loud the start and stop sounds play. Disabled while they are off.</summary>

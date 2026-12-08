@@ -5,7 +5,8 @@
 # the time and the start of the prompt. It decides nothing: which line wins, and which prompts
 # Orca itself wrote (a worker's dispatch, orchestration mail), is OrcaChat.cs's job.
 # Outside Orca it exits at once. It prints nothing and never blocks: what a UserPromptSubmit
-# hook prints is added to the prompt.
+# hook prints is added to the prompt. hooks.json runs it async, because PowerShell takes about
+# 300 ms to start and this runs on every prompt of every session.
 # Windows PowerShell 5.1 compatible: it is the one shell every Windows machine has.
 
 $session = $env:ORCA_AGENT_SESSION_ID

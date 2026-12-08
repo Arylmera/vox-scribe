@@ -18,12 +18,15 @@ public enum OrcaDelivery
     Failed,
 }
 
-/// <summary>Sends a message to an Orca chat. The app's is <see cref="OrcaCli"/>.</summary>
-public interface IOrcaSender
+/// <summary>Talks to Orca. The app's is <see cref="OrcaCli"/>.</summary>
+public interface IOrcaClient
 {
     /// <summary>Sends <paramref name="text"/> to the chat <paramref name="sessionId"/>.</summary>
     /// <returns>Null when Orca took it, else why not, in a few words.</returns>
     Task<string?> SendAsync(string sessionId, string text, CancellationToken cancellationToken);
+
+    /// <summary>The chat's repo and title, for Settings, or null when Orca does not know it.</summary>
+    Task<string?> DescribeAsync(string sessionId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -50,14 +53,14 @@ public sealed partial class OrcaChat
     private const int TrimAbove = 1024 * 1024;
 
     private readonly string _directory;
-    private readonly IOrcaSender _sender;
+    private readonly IOrcaClient _orca;
 
     /// <param name="directory">Where the hook writes; <see cref="DefaultDirectory"/> in the app.</param>
-    /// <param name="sender">Sends the message; <see cref="OrcaCli"/> in the app.</param>
-    public OrcaChat(string directory, IOrcaSender sender)
+    /// <param name="orca">Sends the message; <see cref="OrcaCli"/> in the app.</param>
+    public OrcaChat(string directory, IOrcaClient orca)
     {
         _directory = directory;
-        _sender = sender;
+        _orca = orca;
     }
 
     /// <summary>The folder the plugin hook writes.</summary>
@@ -156,12 +159,44 @@ public sealed partial class OrcaChat
 
     /// <summary>
     /// Cuts the log down to its tail. A prompt the hook appends during the rewrite can be lost;
-    /// that costs at most one stale target, until your next prompt.
+    /// that costs at most one stale target, until your next prompt. A failed trim changes
+    /// nothing: the tail is already read, and the next read tries again.
     /// </summary>
     private void Trim(string tail)
     {
         var firstBreak = tail.IndexOf('\n', StringComparison.Ordinal);
-        File.WriteAllText(Log, firstBreak < 0 ? string.Empty : tail[(firstBreak + 1)..]);
+        try
+        {
+            File.WriteAllText(Log, firstBreak < 0 ? string.Empty : tail[(firstBreak + 1)..]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// What Settings shows under the Orca chord: the chat it would send to now, in words. Never
+    /// throws.
+    /// </summary>
+    public async Task<string> DescribeTargetAsync(CancellationToken cancellationToken)
+    {
+        if (Target() is not { } session) return "Target: none yet — write in an Orca chat first.";
+
+        string? name;
+#pragma warning disable CA1031 // any failure of the CLI must stay inside Vox-Scribe
+        try
+        {
+            name = await _orca.DescribeAsync(session, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            name = null;
+        }
+#pragma warning restore CA1031
+
+        return name is null
+            ? $"Target: chat {session} (Orca does not list it now — is Orca running?)"
+            : $"Target: {name}";
     }
 
     /// <summary>Sends <paramref name="text"/> to <see cref="Target"/>. Never throws.</summary>
@@ -173,7 +208,7 @@ public sealed partial class OrcaChat
 #pragma warning disable CA1031 // any failure of the CLI must stay inside Vox-Scribe
         try
         {
-            error = await _sender.SendAsync(session, text, cancellationToken).ConfigureAwait(false);
+            error = await _orca.SendAsync(session, text, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e)
         {
