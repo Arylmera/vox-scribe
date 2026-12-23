@@ -71,6 +71,9 @@ public static class Program
     public static string CrashLogPath => Path.Combine(
         Path.GetDirectoryName(VoxScribe.Core.AppSettings.DefaultPath)!, "crash.log");
 
+    /// <summary>Set by the test suite, so a failure it provokes never lands in the user's log.</summary>
+    internal static string? LogOverride { get; set; }
+
     /// <summary>
     /// Appends a one-line notice to <see cref="CrashLogPath"/> — network failures the app
     /// survives but the user should be able to diagnose. Same file as crashes, so "open the
@@ -92,7 +95,7 @@ public static class Program
     {
         try
         {
-            var path = CrashLogPath;
+            var path = LogOverride ?? CrashLogPath;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.AppendAllText(
                 path,

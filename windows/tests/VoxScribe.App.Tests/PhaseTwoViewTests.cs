@@ -180,6 +180,7 @@ public sealed class PhaseTwoViewTests
         var recording = new RecordingTranscription(new Heard("x"), () => [], () => false);
         var answer = await Composition.ImportAsync("x.mp3", new Broken(), recording, new TranscriptStore(Temp("jsonl")));
         answer.ShouldNotBeNull().ShouldContain("Import failed");
+        File.ReadAllText(TestLog.Path).ShouldContain("mfplat.dll");
     }
 
     [AvaloniaFact]
