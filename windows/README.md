@@ -86,8 +86,8 @@ install a toolkit. On CPU with int8 weights, transcription runs ~40× faster tha
 | Package | Pinned | Why |
 |---|---|---|
 | `NAudio` | **2.3.0** | 3.x targets .NET 9+ and will not restore |
-| `Avalonia.Headless.XUnit` | **11.3.20** | 12.x requires xUnit **v3**, a different package line |
-| `org.k2fsa.sherpa.onnx` | 1.13.5 | Bundles ONNX Runtime; never also reference `Microsoft.ML.OnnxRuntime` |
+| `Avalonia.Headless.XUnit` | **11.3.24** | 12.x requires xUnit **v3**, a different package line |
+| `org.k2fsa.sherpa.onnx` | 1.13.8 | Bundles ONNX Runtime; never also reference `Microsoft.ML.OnnxRuntime` |
 
 ---
 

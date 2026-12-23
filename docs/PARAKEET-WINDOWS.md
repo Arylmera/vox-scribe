@@ -244,8 +244,8 @@ Minimum to reproduce a working setup:
 Repo:    csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8   (HuggingFace, public, no token)
 Files:   encoder.int8.onnx, decoder.int8.onnx, joiner.int8.onnx, tokens.txt
 Target:  %LOCALAPPDATA%\VoxScribe\models\parakeet-v2\
-NuGet:   org.k2fsa.sherpa.onnx 1.13.5
-         org.k2fsa.sherpa.onnx.runtime.win-x64 1.13.5   (or .win-arm64)
+NuGet:   org.k2fsa.sherpa.onnx 1.13.8
+         org.k2fsa.sherpa.onnx.runtime.win-x64 1.13.8   (or .win-arm64)
 ```
 
 Config that actually works — every field verified against a running transcription:
