@@ -242,7 +242,11 @@ internal static class Shell
         {
             orb.Effect = new DropShadowEffect
             {
-                Color = Tokens.Colors.Accent, BlurRadius = OrbGlowBlur, OffsetX = 0, OffsetY = 0, Opacity = OrbGlowOpacity,
+                Color = Tokens.Colors.Accent,
+                BlurRadius = OrbGlowBlur,
+                OffsetX = 0,
+                OffsetY = 0,
+                Opacity = OrbGlowOpacity,
             };
         }
 

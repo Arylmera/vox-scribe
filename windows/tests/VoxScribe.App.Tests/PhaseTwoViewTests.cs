@@ -96,7 +96,9 @@ public sealed class PhaseTwoViewTests
         store.Add(new TranscriptRecord { Text = "two", At = new DateTimeOffset(2026, 1, 2, 3, 4, 30, TimeSpan.Zero) });
         var window = new Window
         {
-            Width = 900, Height = 600, Content = new TranscriptionsView(store, dictionary: new DictionaryFile(Temp("txt"))),
+            Width = 900,
+            Height = 600,
+            Content = new TranscriptionsView(store, dictionary: new DictionaryFile(Temp("txt"))),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
