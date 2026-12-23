@@ -104,6 +104,9 @@ public sealed class DictationEngine : IAsyncDisposable
     private CancellationTokenSource? _recording;
     private StreamingSegmenter? _segmenter;
     private List<Task<Segment>> _queued = [];
+
+    /// <summary>The audio behind <see cref="_queued"/>, kept until every phrase has its text.</summary>
+    private List<ReadOnlyMemory<float>> _pieces = [];
     private Task _chain = Task.CompletedTask;
     private DictionaryCorrector? _corrector;
     private IReadOnlyList<string> _bias = [];
@@ -143,8 +146,7 @@ public sealed class DictationEngine : IAsyncDisposable
     /// utterance starts.
     /// </summary>
     /// <remarks>
-    /// The engine never sets this itself — a transcriber that fails returns an empty string,
-    /// by contract. The composition wires the network layers' failure callbacks here, because
+    /// The engine never sets this itself. The composition wires the network layers' failure callbacks here, because
     /// the HUD watches the engine and nothing else.
     /// </remarks>
     public string Notice { get; private set; } = string.Empty;
@@ -158,6 +160,12 @@ public sealed class DictationEngine : IAsyncDisposable
 
     /// <summary>Raised when a dictation completes and produced text.</summary>
     public event EventHandler<DictationResult>? Completed;
+
+    /// <summary>
+    /// Raised at release when a phrase could not be transcribed, with the whole utterance's
+    /// audio. The phrases that did succeed are still delivered.
+    /// </summary>
+    public event EventHandler<FailedDictation>? Failed;
 
     /// <summary>
     /// Raised whenever <see cref="State"/>, <see cref="Level"/> or <see cref="PartialText"/>
@@ -468,6 +476,7 @@ public sealed class DictationEngine : IAsyncDisposable
                 _segmenter = null;
                 pending = [.. _queued];
                 _queued = [];
+                _pieces = [];
             }
 
             // Segments already past the transcriber may have typed before the flag was
@@ -663,6 +672,7 @@ public sealed class DictationEngine : IAsyncDisposable
             {
                 _segmenter = new StreamingSegmenter();
                 _queued = [];
+                _pieces = [];
                 _chain = Task.CompletedTask;
             }
 
@@ -790,16 +800,32 @@ public sealed class DictationEngine : IAsyncDisposable
         var releasedAt = _clock.Now;
 
         Task<Segment>[] pending;
+        List<ReadOnlyMemory<float>> pieces;
         lock (_segments)
         {
             if (_segmenter?.Flush() is { Length: > 0 } tail) Queue(tail);
             _segmenter = null;
             pending = [.. _queued];
             _queued = [];
+            pieces = _pieces;
+            _pieces = [];
         }
 
         // Never faults: every segment task swallows its own failure.
         var segments = await Task.WhenAll(pending).ConfigureAwait(false);
+
+        if (segments.Any(s => s.Lost))
+        {
+            var samples = new float[pieces.Sum(p => p.Length)];
+            var at = 0;
+            foreach (var piece in pieces)
+            {
+                piece.CopyTo(samples.AsMemory(at));
+                at += piece.Length;
+            }
+
+            Failed?.Invoke(this, new FailedDictation(releasedAt, samples));
+        }
 
         var spoken = segments.Where(s => s.Text.Length > 0).ToArray();
         if (spoken.Length == 0) return;
@@ -1065,6 +1091,7 @@ public sealed class DictationEngine : IAsyncDisposable
         var task = TranscribeSegmentAsync(_chain, piece);
         _chain = task;
         _queued.Add(task);
+        _pieces.Add(piece);
     }
 
     private async Task<Segment> TranscribeSegmentAsync(Task previous, ReadOnlyMemory<float> piece)
@@ -1081,9 +1108,17 @@ public sealed class DictationEngine : IAsyncDisposable
             // Never faults: the load task reports its own failure through the notice.
             await _loading.ConfigureAwait(false);
 
-            var raw = await _transcriber
-                .TranscribeAsync(piece, _bias, CancellationToken.None)
-                .ConfigureAwait(false);
+            string? raw;
+            try
+            {
+                raw = await _transcriber
+                    .TranscribeAsync(piece, _bias, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return Segment.Empty with { Lost = true };
+            }
 
             var trimmed = raw?.Trim() ?? string.Empty;
             if (trimmed.Length == 0 || _cancelled) return Segment.Empty;
@@ -1221,8 +1256,8 @@ public sealed class DictationEngine : IAsyncDisposable
         _gate.Dispose();
     }
 
-    /// <summary>One transcribed segment and the corrections it took.</summary>
-    private readonly record struct Segment(string Text, IReadOnlyList<AppliedCorrection> Corrections)
+    /// <summary>One transcribed segment, the corrections it took, and whether it never got its text.</summary>
+    private readonly record struct Segment(string Text, IReadOnlyList<AppliedCorrection> Corrections, bool Lost = false)
     {
         public static Segment Empty { get; } = new(string.Empty, []);
     }

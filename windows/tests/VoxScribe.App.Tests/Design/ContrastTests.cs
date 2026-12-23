@@ -1,7 +1,12 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Shouldly;
 using VoxScribe.App.Design;
+using VoxScribe.App.Views;
+using VoxScribe.Core;
+using VoxScribe.Dictionary;
 
 namespace VoxScribe.App.Tests.Design;
 
@@ -83,6 +88,64 @@ public sealed class ContrastTests
             Themes.Apply(Themes.DefaultId, null, false);
         }
 
+        failures.ShouldBeEmpty(string.Join(Environment.NewLine, failures));
+    }
+
+    /// <summary>
+    /// The colour pairs above say nothing about text a view dims with opacity. This walks the
+    /// list views as rendered, so a dimmed label cannot slip past the gate.
+    /// </summary>
+    [AvaloniaFact]
+    public void Every_text_the_list_views_draw_meets_WCAG_AA()
+    {
+        var failures = new HashSet<string>();
+        var folder = Directory.CreateTempSubdirectory("vox-contrast-").FullName;
+        var full = new TranscriptStore(Path.Combine(folder, "full.jsonl"));
+        full.Add(new TranscriptRecord { Text = "hello", CleanupSeconds = 0.7 });
+        var empty = new TranscriptStore(Path.Combine(folder, "empty.jsonl"));
+        var words = new DictionaryFile(Path.Combine(folder, "dictionary.txt"));
+        words.Add(DictionaryEntry.Correction("get hub", "GitHub"));
+        var noWords = new DictionaryFile(Path.Combine(folder, "none.txt"));
+        var seen = 0;
+        try
+        {
+            foreach (var theme in Themes.All)
+                foreach (var dark in new[] { false, true })
+                {
+                    Themes.Apply(theme.Id, null, dark);
+                    Control[] views =
+                    [
+                        new TranscriptionsView(full), new TranscriptionsView(empty),
+                        new DictionaryView(words, empty), new DictionaryView(noWords, empty),
+                    ];
+                    foreach (var view in views)
+                    {
+                        var window = new Window { Width = 800, Height = 600, Content = view };
+                        window.Show();
+                        foreach (var text in view.GetVisualDescendants().OfType<TextBlock>())
+                        {
+                            // Watermarks and disabled controls are Fluent's own; WCAG exempts the latter.
+                            if (string.IsNullOrWhiteSpace(text.Text ?? text.Inlines?.Text) || !text.IsEffectivelyVisible
+                                || !text.IsEffectivelyEnabled || text.TemplatedParent is TextBox) continue;
+                            if (text.Foreground is not ISolidColorBrush brush) continue;
+                            seen++;
+                            var alpha = (byte)Math.Round(brush.Color.A * brush.Opacity);
+                            var ink = Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B);
+                            var ratio = new[] { Tokens.Colors.Deck, Tokens.Colors.Chassis }
+                                .Min(ground => Tokens.Colors.GetContrastRatio(Over(ink, ground), ground));
+                            if (ratio < Text) failures.Add($"{theme.Id}/{(dark ? "dark" : "light")} \"{text.Text ?? text.Inlines?.Text}\" {ratio:F2}:1");
+                        }
+
+                        window.Close();
+                    }
+                }
+        }
+        finally
+        {
+            Themes.Apply(Themes.DefaultId, null, false);
+        }
+
+        seen.ShouldBeGreaterThan(100);
         failures.ShouldBeEmpty(string.Join(Environment.NewLine, failures));
     }
 

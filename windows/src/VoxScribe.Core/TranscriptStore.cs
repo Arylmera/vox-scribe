@@ -62,7 +62,10 @@ public sealed record TranscriptRecord
 public sealed class TranscriptStore
 {
     private readonly string _path;
-    private readonly List<TranscriptRecord> _records = [];
+    private readonly Lock _writing = new();
+
+    // Replaced, never mutated: the engine adds from a worker thread while a view enumerates.
+    private volatile TranscriptRecord[] _records = [];
 
     /// <summary>Opens (and creates if needed) the history at <paramref name="path"/>.</summary>
     public TranscriptStore(string path)
@@ -74,7 +77,7 @@ public sealed class TranscriptStore
     /// <summary>The default location.</summary>
     public static string DefaultPath => DataDirectory.File("transcripts.jsonl");
 
-    /// <summary>Every record, newest first.</summary>
+    /// <summary>Every record, newest first. A snapshot: later changes do not touch it.</summary>
     public IReadOnlyList<TranscriptRecord> Records => _records;
 
     /// <summary>Raised whenever the history changes.</summary>
@@ -83,7 +86,7 @@ public sealed class TranscriptStore
     /// <summary>Re-reads the file.</summary>
     public void Reload()
     {
-        _records.Clear();
+        var records = new List<TranscriptRecord>();
 
         if (File.Exists(_path))
         {
@@ -96,7 +99,7 @@ public sealed class TranscriptStore
                 try
                 {
                     var record = JsonSerializer.Deserialize(line, TranscriptJsonContext.Default.TranscriptRecord);
-                    if (record is not null) _records.Add(record);
+                    if (record is not null) records.Add(record);
                 }
                 catch (JsonException)
                 {
@@ -105,7 +108,8 @@ public sealed class TranscriptStore
             }
         }
 
-        _records.Reverse();   // newest first, which is how the list reads
+        records.Reverse();   // newest first, which is how the list reads
+        lock (_writing) _records = [.. records];
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -115,25 +119,20 @@ public sealed class TranscriptStore
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
 
         var line = JsonSerializer.Serialize(record, TranscriptJsonContext.Default.TranscriptRecord);
-        File.AppendAllText(_path, line + Environment.NewLine);
+        lock (_writing)
+        {
+            File.AppendAllText(_path, line + Environment.NewLine);
+            _records = [record, .. _records];
+        }
 
-        _records.Insert(0, record);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Deletes one record.</summary>
-    public void Remove(Guid id)
-    {
-        _records.RemoveAll(r => r.Id == id);
-        Rewrite();
-    }
+    public void Remove(Guid id) => Rewrite(records => [.. records.Where(r => r.Id != id)]);
 
     /// <summary>Deletes everything.</summary>
-    public void Clear()
-    {
-        _records.Clear();
-        Rewrite();
-    }
+    public void Clear() => Rewrite(_ => []);
 
     /// <summary>Case-insensitive search over transcript text.</summary>
     public IReadOnlyList<TranscriptRecord> Search(string query)
@@ -146,17 +145,22 @@ public sealed class TranscriptStore
             .ToList();
     }
 
-    private void Rewrite()
+    private void Rewrite(Func<TranscriptRecord[], TranscriptRecord[]> change)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
 
         // Oldest first on disk, so a plain append stays correct next time.
-        var lines = _records
-            .AsEnumerable()
-            .Reverse()
-            .Select(r => JsonSerializer.Serialize(r, TranscriptJsonContext.Default.TranscriptRecord) + Environment.NewLine);
+        lock (_writing)
+        {
+            _records = change(_records);
+            var lines = _records
+                .AsEnumerable()
+                .Reverse()
+                .Select(r => JsonSerializer.Serialize(r, TranscriptJsonContext.Default.TranscriptRecord) + Environment.NewLine);
 
-        AtomicFile.Write(_path, string.Concat(lines));
+            AtomicFile.Write(_path, string.Concat(lines));
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 }

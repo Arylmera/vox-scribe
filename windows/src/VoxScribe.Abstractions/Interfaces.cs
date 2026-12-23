@@ -144,6 +144,8 @@ public interface ITranscriber : IAsyncDisposable
     /// support it — the correction pass is what actually guarantees spelling.
     /// </param>
     /// <param name="cancellationToken">Cancels a transcription in flight.</param>
+    /// <returns>The text, or empty when nothing was said.</returns>
+    /// <exception cref="TranscriptionFailedException">The engine could not be asked; the audio is worth keeping.</exception>
     ValueTask<string> TranscribeAsync(
         ReadOnlyMemory<float> samples,
         IReadOnlyList<string> biasPhrases,

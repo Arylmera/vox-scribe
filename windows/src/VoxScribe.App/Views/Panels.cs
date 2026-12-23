@@ -101,7 +101,7 @@ internal static class Panels
 
     /// <summary>The "N THINGS" readout that sits in a footer.</summary>
     public static Silkscreen Counter() =>
-        new() { Foreground = Tokens.Brushes.InkOnDeckAt(Tokens.Emphasis.Soft) };
+        new() { Foreground = Tokens.Brushes.InkSecondary };
 
     /// <summary>
     /// One row with content on the left and actions on the right.
@@ -170,7 +170,7 @@ internal static class Panels
             {
                 Text = label,
                 IsLarge = true,
-                Foreground = Tokens.Brushes.InkOnDeckAt(Tokens.Emphasis.Soft),
+                Foreground = Tokens.Brushes.InkSecondary,
                 HorizontalAlignment = HorizontalAlignment.Center,
             },
             new TextBlock
@@ -178,7 +178,7 @@ internal static class Panels
                 Text = detail,
                 FontFamily = Tokens.Fonts.Grotesque,
                 FontSize = Tokens.Fonts.Label,
-                Foreground = Tokens.Brushes.InkOnDeckAt(Tokens.Emphasis.Ghost),
+                Foreground = Tokens.Brushes.InkSecondary,
                 HorizontalAlignment = HorizontalAlignment.Center,
             },
         },

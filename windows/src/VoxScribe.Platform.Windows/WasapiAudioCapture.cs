@@ -94,16 +94,19 @@ public sealed class WasapiAudioCapture : IAudioCapture
             try
             {
                 capture.WaveFormat = attempt;
-                capture.DataAvailable += OnDataAvailable;
-                capture.RecordingStopped += OnRecordingStopped;
-                capture.StartRecording();
 
+                // Before StartRecording: it starts the capture thread, whose first buffer can
+                // arrive at once and needs the converter.
                 _nativeTargetFormat =
                     capture.WaveFormat.SampleRate == AudioChunk.SampleRate &&
                     capture.WaveFormat.Channels == 1 &&
                     capture.WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat;
 
                 if (!_nativeTargetFormat) BuildManagedConverter(capture.WaveFormat);
+
+                capture.DataAvailable += OnDataAvailable;
+                capture.RecordingStopped += OnRecordingStopped;
+                capture.StartRecording();
 
                 _capture = capture;
                 IsCapturing = true;

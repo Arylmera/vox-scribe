@@ -31,8 +31,10 @@ public sealed class Composition : IAsyncDisposable
         bool platformAvailable,
         ITextInjector? injector,
         ReadAloud? readAloud,
-        ClaudeBridge? claude)
+        ClaudeBridge? claude,
+        FailedDictations? failedDictations = null)
     {
+        FailedDictations = failedDictations;
         ReadAloud = readAloud;
         Settings = settings;
         Dictionary = dictionary;
@@ -51,6 +53,9 @@ public sealed class Composition : IAsyncDisposable
 
     /// <summary>Transcript history.</summary>
     public TranscriptStore Transcripts { get; }
+
+    /// <summary>Audio waiting for a retry, or null when no engine could be built.</summary>
+    public FailedDictations? FailedDictations { get; }
 
     /// <summary>The dictation engine, or null when no platform layer is available.</summary>
     public DictationEngine? Engine { get; }
@@ -109,6 +114,7 @@ public sealed class Composition : IAsyncDisposable
         DictationEngine? engine = null;
         ReadAloud? readAloud = null;
         ClaudeBridge? claude = null;
+        FailedDictations? failedDictations = null;
         var available = capture is not null && hotkey is not null && injector is not null;
 
         if (available)
@@ -319,6 +325,15 @@ public sealed class Composition : IAsyncDisposable
             };
             bridge.Start();
 
+            var failed = failedDictations = new FailedDictations(
+                Core.FailedDictations.DefaultDirectory, transcriber,
+                () => dictionary.Entries, () => settings.Data.SpokenPunctuation);
+            engine.Failed += (_, dictation) =>
+            {
+                if (settings.Data.KeepHistory && failed.Add(dictation))
+                    live.ReportNotice("Transcription failed — audio kept, retry it in History");
+            };
+
             engine.Completed += (_, result) =>
             {
                 if (!settings.Data.KeepHistory) return;
@@ -338,7 +353,7 @@ public sealed class Composition : IAsyncDisposable
             };
         }
 
-        return new Composition(settings, dictionary, transcripts, engine, available, injector, readAloud, claude);
+        return new Composition(settings, dictionary, transcripts, engine, available, injector, readAloud, claude, failedDictations);
     }
 
     /// <inheritdoc />
@@ -366,7 +381,7 @@ internal sealed class UnavailableTranscriber : ITranscriber
     public ValueTask<string> TranscribeAsync(
         ReadOnlyMemory<float> samples,
         IReadOnlyList<string> biasPhrases,
-        CancellationToken cancellationToken) => ValueTask.FromResult(string.Empty);
+        CancellationToken cancellationToken) => throw new TranscriptionFailedException("no speech model");
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

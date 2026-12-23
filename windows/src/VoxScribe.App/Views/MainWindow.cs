@@ -194,7 +194,7 @@ public sealed class MainWindow : Window
         if (_composition is null) return Panels.EmptyState("NO RECORDINGS", "Hold the push-to-talk key and speak.");
 
         // Cached: the frame is the view's parent and must not be rebuilt on every visit.
-        _history ??= new TranscriptionsView(_composition.Transcripts) { SearchText = _historySearch };
+        _history ??= new TranscriptionsView(_composition.Transcripts, _composition.FailedDictations) { SearchText = _historySearch };
         return _historyPage ??= Framed("History", _history);
     }
 

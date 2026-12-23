@@ -113,8 +113,14 @@ the tray menu's **Quit** really exits.
 ### Transcriptions
 
 Every dictation is kept (Settings → GENERAL to turn history off). Search box, per-row
-**COPY** and **DELETE**, **DELETE ALL**, timestamp and processing time. Amber **CORRECTED**
+**COPY** and **DELETE**, **DELETE ALL** (asks for a second click), timestamp and processing time. Amber **CORRECTED**
 badges show which dictionary rules fired, as `heard → written`.
+
+When the speech gateway fails, the request is sent once more. If that fails too, the phrases
+that worked are typed and the audio of the whole dictation is kept on this PC, in
+`%LOCALAPPDATA%\VoxScribe\failed` (the newest 20). A line above the list then offers
+**RETRY**, which adds the text here without typing it, and **DISCARD** (second click too). **DELETE ALL** removes
+this audio too. Nothing is kept when history is off.
 
 ### Dictionary
 

@@ -190,14 +190,8 @@ public static class Tokens
         /// <summary>A control's own label: quieter than body text, still clearly a control.</summary>
         public const double Muted = 0.65;
 
-        /// <summary>Labels, counts, tags, timestamps — present but not competing.</summary>
-        public const double Soft = 0.5;
-
         /// <summary>Something switched off but still listed.</summary>
         public const double Disabled = 0.45;
-
-        /// <summary>Explanatory copy under a heading.</summary>
-        public const double Ghost = 0.4;
 
         /// <summary>A hairline edge drawn on the deck.</summary>
         public const double Outline = 0.3;
@@ -414,6 +408,12 @@ public static class Tokens
     {
         /// <summary>How long a transient status line stays before it reverts.</summary>
         public static TimeSpan StatusHold { get; } = TimeSpan.FromSeconds(2);
+
+        /// <summary>How soon after the first click a second one still counts as a double-click.</summary>
+        public static TimeSpan ConfirmGuard { get; } = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>How long DELETE ALL and DISCARD wait for the confirming click.</summary>
+        public static TimeSpan ConfirmHold { get; } = TimeSpan.FromSeconds(4);
 
         /// <summary>How long "COPIED" replaces "COPY" on a transcript row.</summary>
         public static TimeSpan CopyHold { get; } = TimeSpan.FromMilliseconds(1400);

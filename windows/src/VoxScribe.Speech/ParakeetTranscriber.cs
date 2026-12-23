@@ -135,7 +135,8 @@ public sealed class ParakeetTranscriber : ITranscriber
         IReadOnlyList<string> biasPhrases,
         CancellationToken cancellationToken)
     {
-        if (_recognizer is null || samples.Length == 0) return ValueTask.FromResult(string.Empty);
+        if (samples.Length == 0) return ValueTask.FromResult(string.Empty);
+        if (_recognizer is null) throw new TranscriptionFailedException("speech model not loaded");
 
         cancellationToken.ThrowIfCancellationRequested();
 

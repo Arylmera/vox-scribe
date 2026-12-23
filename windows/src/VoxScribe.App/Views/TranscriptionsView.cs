@@ -2,8 +2,13 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
 using VoxScribe.Core;
@@ -16,13 +21,21 @@ namespace VoxScribe.App.Views;
 /// <remarks>
 /// Rows show which dictionary corrections fired. Without that the dictionary is invisible and
 /// there is no way to tell a rule that works from one that never matches.
+/// <para>The list is virtualised: a year of dictating is thousands of rows.</para>
 /// </remarks>
 public sealed class TranscriptionsView : UserControl
 {
     private readonly TranscriptStore _store;
     private readonly TextBox _search;
-    private readonly StackPanel _list;
+    private readonly FailedDictations? _failed;
+    private readonly TimeProvider _clock;
+    private readonly ItemsControl _list;
+    private readonly ContentControl _empty = new();
+    private readonly Border _failedRow;
+    private readonly TextBlock _failedCount;
+    private readonly Button _retry;
     private readonly Silkscreen _count;
+    private bool _retrying;
 
     /// <summary>The search box's text, so a theme rebuild can carry it over.</summary>
     public string SearchText
@@ -31,22 +44,46 @@ public sealed class TranscriptionsView : UserControl
         set => _search.Text = value;
     }
 
-    /// <summary>Builds the view over <paramref name="store"/>.</summary>
-    public TranscriptionsView(TranscriptStore store)
+    /// <summary>
+    /// Builds the view over <paramref name="store"/> and the dictations still waiting for a retry.
+    /// </summary>
+    public TranscriptionsView(TranscriptStore store, FailedDictations? failed = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _store = store;
+        _failed = failed;
 
         _search = Panels.SearchBox("Search transcriptions");
         _search.TextChanged += (_, _) => Refresh();
 
-        _list = Panels.ListBody();
+        _list = new ItemsControl
+        {
+            Margin = new Thickness(Tokens.Space.Base),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            ItemTemplate = new FuncDataTemplate<TranscriptRecord>((record, _) => record is null ? null : BuildRow(record)),
+        };
         _count = Panels.Counter();
 
-        var clear = Panels.DeckButton("DELETE ALL");
-        clear.Click += (_, _) => { _store.Clear(); Refresh(); };
+        _list.AddHandler(KeyDownEvent, OnListKey, RoutingStrategies.Tunnel);
+
+        var clear = Confirming("DELETE ALL", "CLICK AGAIN TO DELETE ALL", () =>
+        {
+            _failed?.Clear();
+            _store.Clear();
+            Refresh();
+        });
+
+        _failedCount = Panels.Note(string.Empty);
+        _failedCount.VerticalAlignment = VerticalAlignment.Center;
+        _retry = Panels.DeckButton("RETRY");
+        _retry.Click += async (_, _) => await RetryAsync();
+        var discard = Confirming("DISCARD", "CLICK AGAIN TO DISCARD", () => _failed?.Clear());
+        _failedRow = Panels.SearchRow(_failedCount, Panels.Row(Tokens.Space.Tight, _retry, discard));
 
         Content = Panels.ListShell(
-            Panels.SearchRow(_search), Panels.Footer(_count, clear), _list);
+            new StackPanel { Children = { Panels.SearchRow(_search), _failedRow } },
+            Panels.Footer(_count, clear),
+            new Panel { Children = { _list, _empty } });
 
         Refresh();
     }
@@ -55,7 +92,7 @@ public sealed class TranscriptionsView : UserControl
     // ConfigureAwait(false) throughout); touching Avalonia controls there throws and the
     // view silently stops refreshing. Always marshal to the UI thread.
     private void OnStoreChanged(object? sender, EventArgs e) =>
-        Avalonia.Threading.Dispatcher.UIThread.Post(Refresh);
+        Dispatcher.UIThread.Post(Refresh);
 
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -65,6 +102,7 @@ public sealed class TranscriptionsView : UserControl
         // A theme switch rebuilds the window from fresh instances and discards this one — a
         // subscription held past that point would keep refreshing a control with no parent.
         _store.Changed += OnStoreChanged;
+        if (_failed is not null) _failed.Changed += OnStoreChanged;
 
         // The store may have changed while this view was detached (e.g. History → Home →
         // dictate → back to History): catch up now rather than show whatever was last drawn.
@@ -75,6 +113,7 @@ public sealed class TranscriptionsView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _store.Changed -= OnStoreChanged;
+        if (_failed is not null) _failed.Changed -= OnStoreChanged;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -82,18 +121,111 @@ public sealed class TranscriptionsView : UserControl
     {
         var records = _store.Search(_search.Text ?? string.Empty);
 
-        _list.Children.Clear();
-        _count.Text = $"{_store.Records.Count} RECORDING{(_store.Records.Count == 1 ? "" : "S")}";
+        var total = _store.Records.Count;
 
-        if (records.Count == 0)
+        _list.ItemsSource = records;
+        _count.Text = $"{total} RECORDING{(total == 1 ? "" : "S")}";
+        _empty.Content = records.Count > 0 ? null : Panels.EmptyState(
+            total == 0 ? "NO RECORDINGS" : "NO MATCHES",
+            total == 0 ? "Hold the push-to-talk key and speak." : "Try a different search.");
+
+        var waiting = _failed?.Count ?? 0;
+        _failedRow.IsVisible = waiting > 0;
+        _failedCount.Text = $"{waiting} dictation{(waiting == 1 ? "" : "s")} not transcribed — the audio is kept on this PC.";
+        _retry.IsEnabled = !_retrying;
+        _retry.Content = _retrying ? "RETRYING…" : "RETRY";
+    }
+
+    /// <summary>
+    /// A button that acts on its second click: there is no undo. The second half of a
+    /// double-click does not count, and the button disarms by itself.
+    /// </summary>
+    private Button Confirming(string label, string armedLabel, Action act)
+    {
+        var button = Panels.DeckButton(label);
+        long? armedAt = null;
+        button.Click += (_, _) =>
         {
-            _list.Children.Add(Panels.EmptyState(
-                _store.Records.Count == 0 ? "NO RECORDINGS" : "NO MATCHES",
-                _store.Records.Count == 0 ? "Hold the push-to-talk key and speak." : "Try a different search."));
-            return;
+            if (armedAt is not { } since)
+            {
+                var stamp = _clock.GetTimestamp();
+                armedAt = stamp;
+                button.Content = armedLabel;
+                DispatcherTimer.RunOnce(() => { if (armedAt == stamp) Disarm(); }, Tokens.Motion.ConfirmHold);
+                return;
+            }
+
+            if (_clock.GetElapsedTime(since) < Tokens.Motion.ConfirmGuard) return;
+            Disarm();
+            act();
+        };
+        return button;
+
+        void Disarm()
+        {
+            armedAt = null;
+            button.Content = label;
+        }
+    }
+
+    /// <summary>
+    /// Only the rows on screen exist. Tab would leave the list at the last of them, and paging
+    /// would recycle the focused row and drop the focus with it.
+    /// </summary>
+    private void OnListKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Tab)
+        {
+            e.Handled = TabToUnbuiltRow(e.Source as Visual, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+        }
+        else if (e.Key is Key.PageUp or Key.PageDown && _list.FindAncestorOfType<ScrollViewer>() is { } scroller)
+        {
+            scroller.Focusable = true;
+            scroller.Focus();
+            if (e.Key == Key.PageDown) scroller.PageDown();
+            else scroller.PageUp();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Moves to the row after (or before) this one when it is not built yet.</summary>
+    private bool TabToUnbuiltRow(Visual? focused, int step)
+    {
+        static List<Button> ButtonsOf(Control row) => [.. row.GetVisualDescendants().OfType<Button>()];
+
+        var row = focused?.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => _list.IndexFromContainer(c) >= 0);
+        if (row is null) return false;
+
+        var buttons = ButtonsOf(row);
+        var next = _list.IndexFromContainer(row) + step;
+        if (!ReferenceEquals(focused, step > 0 ? buttons[^1] : buttons[0])
+            || next < 0 || next >= _list.ItemCount || _list.ContainerFromIndex(next) is not null)
+        {
+            return false;
         }
 
-        foreach (var record in records) _list.Children.Add(BuildRow(record));
+        _list.ScrollIntoView(next);
+        if (_list.ContainerFromIndex(next) is not { } built) return false;
+
+        var targets = ButtonsOf(built);
+        return (step > 0 ? targets[0] : targets[^1]).Focus(NavigationMethod.Tab);
+    }
+
+    private async Task RetryAsync()
+    {
+        if (_failed is null || _retrying) return;
+
+        _retrying = true;
+        Refresh();
+        try
+        {
+            await _failed.RetryAsync(_store.Add, CancellationToken.None).ConfigureAwait(true);
+        }
+        finally
+        {
+            _retrying = false;
+            Refresh();
+        }
     }
 
     private Border BuildRow(TranscriptRecord record)
@@ -144,7 +276,7 @@ public sealed class TranscriptionsView : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = Tokens.Space.Base,
             VerticalAlignment = VerticalAlignment.Top,
-            Children = { MetaBlock(record, Tokens.Emphasis.Soft), actions },
+            Children = { MetaBlock(record), actions },
         };
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -157,13 +289,13 @@ public sealed class TranscriptionsView : UserControl
     }
 
     /// <summary>Time, felt latency and — when cleanup ran — its time or its failure, on one mono line.</summary>
-    private static TextBlock MetaBlock(TranscriptRecord record, double emphasis)
+    private static TextBlock MetaBlock(TranscriptRecord record)
     {
         var block = new TextBlock
         {
             FontFamily = Tokens.Fonts.Mono,
             FontSize = Tokens.Fonts.Caption,
-            Foreground = Tokens.Brushes.InkOnDeckAt(emphasis),
+            Foreground = Tokens.Brushes.InkSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             Inlines = new InlineCollection
             {
@@ -187,6 +319,7 @@ public sealed class TranscriptionsView : UserControl
         BorderBrush = new SolidColorBrush(Tokens.Colors.Seam),
         BorderThickness = new Thickness(0, 0, 0, Tokens.Border.Hairline),
         Padding = new Thickness(0, Tokens.Space.Snug, 0, Tokens.Space.Base),
+        Margin = new Thickness(0, 0, 0, Tokens.Space.Snug),
         Child = content,
     };
 

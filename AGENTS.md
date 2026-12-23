@@ -202,8 +202,8 @@ Win32 call into a build error.
 `--no-incremental` is mandatory: Roslyn does not re-emit analyzer warnings on a cached build,
 so without it the gate proves nothing.
 
-**Data lives in `%LOCALAPPDATA%\VoxScribe`** — settings, transcripts, dictionary, and the
-Parakeet model. `DataDirectory` migrates the old `Murmur` folder into it once, and only into
+**Data lives in `%LOCALAPPDATA%\VoxScribe`** — settings, transcripts, dictionary, the
+Parakeet model, and the audio of dictations the gateway failed (`failed/`, see `FailedDictations`). `DataDirectory` migrates the old `Murmur` folder into it once, and only into
 an absent destination.
 
 ---
@@ -221,6 +221,10 @@ Two known divergences are simply avoided: ICU folds `ß` to `ss` and .NET doesn'
 splits surrogate pairs. Stay inside the safe subset — `\b`, `\d`, `\w`, `\s`, character
 classes, greedy/lazy quantifiers, alternation, `(?<name>…)`, fixed-length lookbehind,
 lookahead, `\p{L}`, and `$1`–`$9` in replacements. Nothing else.
+
+**A transcriber throws when it could not be asked, and returns empty when nothing was said.**
+`DictationEngine` keeps the audio only for the first. Swallowing a network error into an empty
+string loses the user's words silently.
 
 ---
 

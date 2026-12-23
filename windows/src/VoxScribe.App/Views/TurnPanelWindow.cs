@@ -118,7 +118,7 @@ internal sealed class TurnPanelWindow : Window
             {
                 Text = block.Title,
                 FontFamily = Tokens.Fonts.Mono,
-                Foreground = Tokens.Brushes.InkOnDeckAt(Tokens.Emphasis.Soft),
+                Foreground = Tokens.Brushes.InkSecondary,
             });
             _blocks.Children.Add(Body(block));
         }

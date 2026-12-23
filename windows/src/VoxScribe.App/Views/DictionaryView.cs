@@ -148,7 +148,7 @@ public sealed class DictionaryView : UserControl
             new Silkscreen
             {
                 Text = $"×{suggestion.Count}",
-                Foreground = Tokens.Brushes.InkOnDeckAt(Tokens.Emphasis.Soft),
+                Foreground = Tokens.Brushes.InkSecondary,
                 Width = Tokens.Material.EntryTagWidth,
                 VerticalAlignment = VerticalAlignment.Center,
             },
@@ -208,7 +208,7 @@ public sealed class DictionaryView : UserControl
             new Silkscreen
             {
                 Text = entry.Kind == EntryKind.Correction ? "FIX" : "TERM",
-                Foreground = Tokens.Brushes.InkOnDeckAt(Tokens.Emphasis.Soft),
+                Foreground = Tokens.Brushes.InkSecondary,
                 Width = Tokens.Material.EntryTagWidth,
                 VerticalAlignment = VerticalAlignment.Center,
             },

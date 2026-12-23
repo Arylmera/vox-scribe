@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using VoxScribe.Abstractions;
@@ -15,8 +15,8 @@ namespace VoxScribe.Speech;
 /// and Mac→NAS fallback are the gateway's job, not this class's.
 /// </para>
 /// <para>
-/// Network failure returns an empty transcript rather than throwing: dictation should degrade
-/// to "nothing was typed", never to a crashed engine. The bias phrases are
+/// A failure that may pass (no connection, 408, 429, 5xx) is retried once. A lasting one throws
+/// <see cref="TranscriptionFailedException"/>, so the engine keeps the audio. The bias phrases are
 /// accepted and ignored — the dictionary correction pass is the guarantee, as with the local
 /// engine.
 /// </para>
@@ -34,21 +34,29 @@ public sealed class RemoteTranscriber : ITranscriber
     private readonly string _model;
     private readonly string? _apiKey;
     private readonly Action<string>? _onFailure;
+    private readonly HttpClient _http;
+    private readonly TimeSpan _retryDelay;
+
+    private const int Attempts = 2;
+    private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(400);
 
     /// <param name="baseUrl">API base, e.g. <c>http://192.168.1.100:4000/v1</c>.</param>
     /// <param name="model">Model name the gateway routes on, e.g. <c>stt-mac</c>.</param>
     /// <param name="apiKey">Bearer key, or null for unauthenticated endpoints.</param>
     /// <param name="onFailure">
-    /// Told, in one short sentence, why a transcription came back empty. The return contract
-    /// does not change — failure still yields an empty string — but without this a dictation
-    /// lost to a dead gateway is indistinguishable from silence.
+    /// Told, in one short sentence, why a transcription failed for good, for the pill and the log.
     /// </param>
-    public RemoteTranscriber(string baseUrl, string model, string? apiKey, Action<string>? onFailure = null)
+    /// <param name="handler">Replaces the network in tests.</param>
+    /// <param name="retryDelay">The wait before the retry; 400 ms by default.</param>
+    public RemoteTranscriber(string baseUrl, string model, string? apiKey, Action<string>? onFailure = null,
+        HttpMessageHandler? handler = null, TimeSpan? retryDelay = null)
     {
         _endpoint = new Uri(baseUrl.TrimEnd('/') + "/audio/transcriptions");
         _model = model;
         _apiKey = apiKey;
         _onFailure = onFailure;
+        _http = handler is null ? Http : new HttpClient(handler, disposeHandler: false);
+        _retryDelay = retryDelay ?? DefaultRetryDelay;
     }
 
     /// <inheritdoc />
@@ -67,8 +75,27 @@ public sealed class RemoteTranscriber : ITranscriber
     {
         if (samples.Length == 0) return string.Empty;
 
+        var wav = WavFile.Encode(samples.Span);
+        for (var attempt = 1; ; attempt++)
+        {
+            var (text, failure, passing) = await PostAsync(wav, cancellationToken).ConfigureAwait(false);
+            if (failure is null) return text;
+
+            if (!passing || attempt == Attempts)
+            {
+                _onFailure?.Invoke($"Transcription failed — {failure}");
+                throw new TranscriptionFailedException(failure);
+            }
+
+            await Task.Delay(_retryDelay, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>One request: the text, or why there is none and whether asking again may help.</summary>
+    private async Task<(string Text, string? Failure, bool Passing)> PostAsync(byte[] audio, CancellationToken cancellationToken)
+    {
         using var content = new MultipartFormDataContent();
-        var wav = new ByteArrayContent(ToWav(samples.Span));
+        var wav = new ByteArrayContent(audio);
         wav.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
         content.Add(wav, "file", "utterance.wav");
         content.Add(new StringContent(_model), "model");
@@ -79,70 +106,39 @@ public sealed class RemoteTranscriber : ITranscriber
             if (!string.IsNullOrEmpty(_apiKey))
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
 
-            using var response = await Http.SendAsync(request, cancellationToken)
+            using var response = await _http.SendAsync(request, cancellationToken)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                _onFailure?.Invoke($"Transcription failed — gateway answered {(int)response.StatusCode}");
-                return string.Empty;
+                var status = response.StatusCode;
+                var passing = (int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
+                return (string.Empty, $"gateway answered {(int)status}", passing);
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken)
                 .ConfigureAwait(false);
             using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
-            return json.RootElement.TryGetProperty("text", out var text)
-                ? text.GetString()?.Trim() ?? string.Empty
-                : string.Empty;
+            // Silence is an empty text. No text at all is an error sent with a 200.
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String
+                ? (text.GetString()!.Trim(), null, false)
+                : (string.Empty, "answer without a text", false);
         }
         catch (HttpRequestException e)
         {
-            _onFailure?.Invoke($"Transcription failed — gateway unreachable ({e.Message})");
-            return string.Empty;
+            return (string.Empty, $"gateway unreachable ({e.Message})", true);
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            // HttpClient timeout, not a user cancel.
-            _onFailure?.Invoke("Transcription failed — gateway did not answer in time");
-            return string.Empty;
+            // HttpClient timeout, not a user cancel. Not retried: 30 s have already passed.
+            return (string.Empty, "gateway did not answer in time", false);
         }
         catch (Exception e) when (e is JsonException or IOException)
         {
             // A 200 with a body that is not JSON — a proxy error page, a truncated stream.
-            // Without this the engine dropped the segment and nothing told the user.
-            _onFailure?.Invoke($"Transcription failed — unreadable answer ({e.Message})");
-            return string.Empty;
+            return (string.Empty, $"unreadable answer ({e.Message})", false);
         }
-    }
-
-    /// <summary>Encodes float samples as a 16-bit PCM mono WAV at <see cref="AudioChunk.SampleRate"/>.</summary>
-    private static byte[] ToWav(ReadOnlySpan<float> samples)
-    {
-        const int headerSize = 44;
-        var data = new byte[headerSize + samples.Length * 2];
-        var span = data.AsSpan();
-
-        "RIFF"u8.CopyTo(span);
-        BinaryPrimitives.WriteInt32LittleEndian(span[4..], data.Length - 8);
-        "WAVEfmt "u8.CopyTo(span[8..]);
-        BinaryPrimitives.WriteInt32LittleEndian(span[16..], 16);            // fmt chunk size
-        BinaryPrimitives.WriteInt16LittleEndian(span[20..], 1);             // PCM
-        BinaryPrimitives.WriteInt16LittleEndian(span[22..], 1);             // mono
-        BinaryPrimitives.WriteInt32LittleEndian(span[24..], AudioChunk.SampleRate);
-        BinaryPrimitives.WriteInt32LittleEndian(span[28..], AudioChunk.SampleRate * 2);
-        BinaryPrimitives.WriteInt16LittleEndian(span[32..], 2);             // block align
-        BinaryPrimitives.WriteInt16LittleEndian(span[34..], 16);            // bits per sample
-        "data"u8.CopyTo(span[36..]);
-        BinaryPrimitives.WriteInt32LittleEndian(span[40..], samples.Length * 2);
-
-        for (var i = 0; i < samples.Length; i++)
-        {
-            var clamped = Math.Clamp(samples[i], -1f, 1f);
-            BinaryPrimitives.WriteInt16LittleEndian(
-                span[(headerSize + i * 2)..], (short)(clamped * short.MaxValue));
-        }
-
-        return data;
     }
 
     /// <inheritdoc />
