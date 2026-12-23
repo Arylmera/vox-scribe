@@ -81,8 +81,14 @@ your text still lands where the caret is.
 - **`NOTICE`** — something failed (gateway unreachable, transcription error, speech model
   not loaded, microphone blocked by Windows privacy settings); the message lingers a few
   seconds. Details go to the crash log.
+- **`Heard nothing`** — you spoke for 1.5 seconds or more and the microphone picked up no
+  speech. Check which one is selected in Settings → SPEECH.
 - **Latency readout** — after a clean finish the pill holds for a moment and the timer slot
   shows the wait you just felt, e.g. `1.2s` (from key release to text typed).
+
+A screen reader hears each change: recording, transcribing, done, and the full text of any
+notice. When Windows animations are off (Settings → Accessibility → Visual effects), the
+pill and the mascots hold still.
 
 ## Cancelling a dictation
 
@@ -122,6 +128,13 @@ that worked are typed and the audio of the whole dictation is kept on this PC, i
 **RETRY**, which adds the text here without typing it, and **DISCARD** (second click too). **DELETE ALL** removes
 this audio too. Nothing is kept when history is off.
 
+**FIX** opens the text of one dictation. Correct it and save: the history changes, and each
+corrected word can become a dictionary rule. Tick the ones the recogniser always gets wrong;
+none is ticked for you, because a rule rewrites every later use of the word.
+
+**IMPORT AUDIO** transcribes a file (WAV, MP3, M4A, AAC, WMA, FLAC or MP4, up to an hour) into this
+list. Nothing is typed or cleaned. The text is kept even when history is off, since you asked for it.
+
 ### Dictionary
 
 Fixes the words the speech model reliably gets wrong — names, jargon, glued compounds.
@@ -143,12 +156,12 @@ dictations (`kubernets → kubernetes`), it appears at the top of the list with 
 
 | Section | What's there |
 |---|---|
-| SHORTCUTS | Raw, cleanup, undo, command, edit and Orca chords, the command window title, toggle mode, mute voice chat while dictating (off), a sound when recording starts and stops (off) and its volume. Escape while binding cancels — on the optional slots it *unbinds*. Every shortcut works the moment it is recorded. |
-| TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off) |
-| CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; the /parle and /say read-aloud toggle |
+| SHORTCUTS | Raw, cleanup, undo, command, edit and Orca chords, the command window title, toggle mode, mute voice chat while dictating (off), a sound when recording starts and stops (off) and its volume. Escape while binding cancels — on the optional slots it *unbinds*. *Double tap* makes a shortcut wait for two quick presses. Every shortcut works the moment it is recorded. |
+| TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off), snippets |
+| CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; a style per window; the /parle and /say read-aloud toggle |
 | SPEECH | Microphone, local model status and its DOWNLOAD MODEL button, or a remote OpenAI-compatible transcription endpoint + model + API key |
 | GENERAL | Keep history, start at login (minimised to tray), the installed version, CHECK FOR UPDATES / INSTALL, and whether to check at start-up (on). A start-up check only offers — on the tray tooltip and as an *Update to …* tray menu entry; INSTALL downloads the installer, verifies it against the SHA-256 in the release notes, installs it silently and restarts Vox-Scribe |
-| APPEARANCE | Theme — Paper (default), Orb, Tide, Mono or Fluent, each with its own dictation pill; accent colour from the theme's curated swatches. Both apply immediately, no restart; light or dark follows Windows |
+| APPEARANCE | Theme — Paper (default), Orb, Tide, Mono, Fluent or Glass, each with its own dictation pill; accent colour from the theme's curated swatches. Both apply immediately, no restart; light or dark follows Windows |
 
 Speech settings (microphone, remote server) take effect at next start; the rest is
 immediate.
@@ -160,6 +173,33 @@ leaves the machine: press SPEECH → MODEL → DOWNLOAD MODEL (about 661 MB, onc
 restarts to load it), or follow [PARAKEET-WINDOWS.md](PARAKEET-WINDOWS.md) by hand. The app
 never downloads it on its own. Cleanup and read-aloud have no local option: they always use
 your endpoint.
+
+**When your endpoint is down.** If the Parakeet model is also on this PC, it takes over and the
+pill says so. The model is loaded only then, and leaves memory 60 seconds after its last
+use. The first phrase therefore waits for the load. Without the model, the audio is kept for
+**RETRY**, as above.
+
+**Snippets.** TYPING → SNIPPETS: say a phrase alone and a stored block is typed instead.
+Inside a longer sentence the phrase is left as it is. A snippet is never sent to cleanup.
+
+**A style per window.** CLEANUP → STYLE PER WINDOW: give part of a window title and a style
+("Outlook" → "formal, full sentences"). The cleanup shortcut then adds that style to its
+instruction. The title is only compared on this PC; the style is what goes to your model.
+
+**Double tap.** SHORTCUTS → DOUBLE TAP: a ticked shortcut starts on the second of two quick
+presses, so tap, then press and hold. Another key in between cancels it, so Ctrl+C then Ctrl+V does not start it.
+
+**Starting it from outside.** Run the app with one argument while it is already running, from a
+Stream Deck key or a script: `--dictate` and `--command` start, and a second call stops;
+`--stop` ends and types; `--cancel` throws the dictation away.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Vox-Scribe\VoxScribe.App.exe" --dictate
+```
+
+**Glass.** On Windows 11 the main window lets the desktop tint through. The pill is clear but not
+blurred: Windows can only blur a whole rectangle. Both turn solid when Windows transparency
+is off or a contrast theme is on.
 
 **Muting Discord while you dictate.** SHORTCUTS → *Mute voice chat while dictating* holds F24
 down for as long as the microphone records, on every shortcut, and lifts it when recording

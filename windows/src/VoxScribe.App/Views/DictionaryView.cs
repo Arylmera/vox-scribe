@@ -1,4 +1,5 @@
 ﻿using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -194,6 +195,11 @@ public sealed class DictionaryView : UserControl
 
         var delete = Panels.DeckButton("DELETE");
         delete.Click += (_, _) => _file.Remove(entry.Id);
+
+        var word = entry.Kind == EntryKind.Correction ? entry.Hear : entry.Write;
+        AutomationProperties.SetName(edit, $"Edit {word}");
+        AutomationProperties.SetName(toggle, $"Turn {(entry.IsEnabled ? "off" : "on")} {word}");
+        AutomationProperties.SetName(delete, $"Delete {word}");
 
         var leading = Panels.Row(
             Tokens.Space.Base,

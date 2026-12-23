@@ -1,6 +1,4 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using VoxScribe.Abstractions;
 using VoxScribe.Dictionary;
 
@@ -24,9 +22,7 @@ public sealed class FailedDictations
     private const int GiveUpAfter = 2;
 
     private readonly string _directory;
-    private readonly ITranscriber _transcriber;
-    private readonly Func<IReadOnlyList<DictionaryEntry>> _dictionary;
-    private readonly Func<bool> _spokenPunctuation;
+    private readonly RecordingTranscription _recording;
     private int _retrying;
 
     /// <summary>Keeps audio in <paramref name="directory"/>, created on the first failure.</summary>
@@ -35,9 +31,7 @@ public sealed class FailedDictations
         Func<IReadOnlyList<DictionaryEntry>> dictionary, Func<bool> spokenPunctuation)
     {
         _directory = directory;
-        _transcriber = transcriber;
-        _dictionary = dictionary;
-        _spokenPunctuation = spokenPunctuation;
+        _recording = new RecordingTranscription(transcriber, dictionary, spokenPunctuation);
     }
 
     /// <summary>The default location.</summary>
@@ -88,7 +82,7 @@ public sealed class FailedDictations
                 {
                     if (WavFile.Decode(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)) is not { } samples)
                         continue;
-                    if (await TranscribeAsync(at, samples, cancellationToken).ConfigureAwait(false) is not { } record) continue;
+                    if (await _recording.TranscribeAsync(at, samples, cancellationToken).ConfigureAwait(false) is not { } record) continue;
                     failures = 0;
 
                     // Discarded while it was being transcribed: it stays gone.
@@ -125,37 +119,6 @@ public sealed class FailedDictations
     {
         try { File.Delete(path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* still counted, so still shown */ }
-    }
-
-    private async Task<TranscriptRecord?> TranscribeAsync(DateTimeOffset at, float[] samples, CancellationToken cancellationToken)
-    {
-        var watch = Stopwatch.StartNew();
-        var entries = _dictionary();
-        var corrector = new DictionaryCorrector(entries);
-        var bias = DictionaryCorrector.BiasPhrases(entries);
-        var text = new StringBuilder();
-        var corrections = new List<AppliedCorrection>();
-        foreach (var piece in AudioSegmenter.Split(samples))
-        {
-            var raw = (await _transcriber.TranscribeAsync(piece, bias, cancellationToken).ConfigureAwait(false)).Trim();
-            if (raw.Length == 0) continue;
-            var (corrected, applied) = corrector.Apply(raw);
-            if (_spokenPunctuation()) corrected = VoiceCommandProcessor.Apply(corrected);
-            if (text.Length > 0 && text[^1] != '\n') text.Append(' ');
-            text.Append(corrected);
-            corrections.AddRange(applied);
-        }
-
-        return text.Length == 0
-            ? null
-            : new TranscriptRecord
-            {
-                At = at,
-                AudioSeconds = (double)samples.Length / AudioChunk.SampleRate,
-                ProcessingSeconds = watch.Elapsed.TotalSeconds,
-                Text = text.ToString(),
-                Corrections = corrections.Count > 0 ? corrections : null,
-            };
     }
 
     /// <summary>The files whose name is a time, oldest first. Anything else is not ours.</summary>

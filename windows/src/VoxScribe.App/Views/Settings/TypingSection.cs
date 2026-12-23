@@ -69,6 +69,19 @@ internal static class TypingSection
                     hint: "“virgule”, “point d'interrogation”, “à la ligne”, "
                         + "“comma”, “new line” and friends become the marks themselves. "
                         + "French and English."),
+                Panels.Labelled("SNIPPETS", new StackPanel
+                {
+                    Spacing = Tokens.Space.Snug,
+                    Children =
+                    {
+                        Panels.Note("Say the phrase alone, and the stored text is typed instead. "
+                            + "Inside a longer sentence the phrase is left as it is."),
+                        PairList.Build(
+                            () => [.. (settings.Data.Snippets ?? []).Select(s => (s.Say, s.Type))],
+                            pairs => save(settings.Data with { Snippets = [.. pairs.Select(p => new Snippet(p.Key, p.Value))] }),
+                            "Phrase to say", "Text to type", multiline: true),
+                    },
+                }),
             },
         });
     }

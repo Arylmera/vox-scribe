@@ -112,6 +112,9 @@ internal enum PillKind
 
     /// <summary>Win11 flyout, mic halo.</summary>
     Fluent,
+
+    /// <summary>A clear capsule with a lit rim.</summary>
+    Glass,
 }
 
 /// <summary>
@@ -203,6 +206,9 @@ internal sealed record ThemeDefinition
 
     /// <summary>The Home header sits in a surface card with a large orb.</summary>
     public bool HeaderCard { get; init; }
+
+    /// <summary>The main window lets the Windows Mica material through its ground.</summary>
+    public bool Translucent { get; init; }
 
     /// <summary>Accent fills use the dark-mode (neon) value in both modes.</summary>
     public bool AccentFillFromDark { get; init; }

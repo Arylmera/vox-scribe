@@ -52,7 +52,7 @@ public enum PushToTalkKey
 /// second hook overwrote the first and the loser reported success and heard nothing.
 /// </para>
 /// </remarks>
-public sealed class PushToTalkHook : IHotkeySource
+public sealed class PushToTalkHook : IHotkeySource, IKeyActivity
 {
     private const int VK_SHIFT = 0x10;
     private const int VK_CONTROL = 0x11;
@@ -113,6 +113,9 @@ public sealed class PushToTalkHook : IHotkeySource
     public event EventHandler? Released;
 
     /// <inheritdoc />
+    public event EventHandler? OtherKeyDown;
+
+    /// <inheritdoc />
     public bool Start()
     {
         StopListening();
@@ -153,7 +156,11 @@ public sealed class PushToTalkHook : IHotkeySource
             // utterance already being spoken. It only decides whether the next one starts.
         }
 
-        if (Array.IndexOf(Keys, key) < 0) return;
+        if (Array.IndexOf(Keys, key) < 0)
+        {
+            if (isDown) OtherKeyDown?.Invoke(this, EventArgs.Empty);
+            return;
+        }
 
         if (isDown)
         {

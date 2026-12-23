@@ -72,8 +72,8 @@ and the sentence is typed into whatever had focus. Any app, any text field.
 </td>
 <td valign="top">
 
-**🎨 Five themes, light and dark**<br>
-<sub>Paper, Orb, Tide, Mono and Fluent — each with its own dictation pill and curated accents. Follows Windows light/dark automatically.</sub>
+**🎨 Six themes, light and dark**<br>
+<sub>Paper, Orb, Tide, Mono, Fluent and Glass — each with its own dictation pill and curated accents. Follows Windows light/dark automatically.</sub>
 
 </td>
 </tr>
@@ -167,7 +167,7 @@ Everything is walked through in the **[user guide](docs/GUIDE.md)**.
 
 ## 🎨 Themes
 
-Five complete looks, each with a light and a dark palette, its own fonts and its own dictation
+Six complete looks, each with a light and a dark palette, its own fonts and its own dictation
 pill. Switching is instant — no restart. *These previews follow your GitHub light/dark setting.*
 
 <table>
@@ -201,6 +201,15 @@ pill. Switching is instant — no restart. *These previews follow your GitHub li
   <img src="docs/assets/screenshots/fluent-home-light.png" alt="Fluent theme">
 </picture>
 <br><b>Fluent</b> · <sub>native Windows 11</sub>
+</td>
+</tr>
+<tr>
+<td align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/glass-home-dark.png">
+  <img src="docs/assets/screenshots/glass-home-light.png" alt="Glass theme">
+</picture>
+<br><b>Glass</b> · <sub>clear and lit</sub>
 </td>
 </tr>
 </table>

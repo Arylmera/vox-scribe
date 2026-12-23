@@ -96,6 +96,7 @@ internal static class ShortcutsSection
                 Panels.Labelled("ORCA", keys[ShortcutSlot.Orca]),
                 Panels.Note(OrcaNote),
                 OrcaTarget(orcaTarget),
+                DoubleTap(settings, save),
                 toggle,
                 autoStop,
                 Panels.Toggle("Mute voice chat while dictating", settings.Data.MuteVoiceChat,
@@ -109,6 +110,31 @@ internal static class ShortcutsSection
     }
 
     /// <summary>The Orca chord's current target, refreshed whenever the section is shown.</summary>
+    private static StackPanel DoubleTap(AppSettings settings, Action<SettingsData> save)
+    {
+        var choices = new WrapPanel { ItemSpacing = Tokens.Space.Base };
+        foreach (var slot in Enum.GetValues<ShortcutSlot>())
+        {
+            var name = slot.ToString();
+            choices.Children.Add(Panels.Toggle(name, settings.Data.DoubleTapShortcuts?.Contains(name) == true, on =>
+                save(settings.Data with
+                {
+                    DoubleTapShortcuts = [.. (settings.Data.DoubleTapShortcuts ?? []).Where(s => s != name), .. on ? [name] : Array.Empty<string>()],
+                })));
+        }
+
+        return new StackPanel
+        {
+            Spacing = Tokens.Space.Snug,
+            Children =
+            {
+                Panels.Labelled("DOUBLE TAP", choices),
+                Panels.Note("A ticked shortcut needs two quick presses: tap, then press and hold. "
+                    + "Handy for a key you also use alone. Another key in between cancels it."),
+            },
+        };
+    }
+
     private static TextBlock OrcaTarget(Func<Task<string>>? describe)
     {
         var note = Panels.Note(string.Empty);

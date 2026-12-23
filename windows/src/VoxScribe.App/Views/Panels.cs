@@ -220,7 +220,8 @@ internal static class Panels
         {
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = Tokens.Motion.FadeIn },
         };
-        section.Transitions = transitions;
+        if (MotionPreference.Reduced) section.Opacity = 1;
+        else section.Transitions = transitions;
         section.Loaded += (_, _) => section.Opacity = 1;
 
         return section;

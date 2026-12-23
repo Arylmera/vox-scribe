@@ -131,6 +131,10 @@ public sealed class TranscriptStore
     /// <summary>Deletes one record.</summary>
     public void Remove(Guid id) => Rewrite(records => [.. records.Where(r => r.Id != id)]);
 
+    /// <summary>Replaces the record with the same id; a record deleted meanwhile stays deleted.</summary>
+    public void Update(TranscriptRecord record) =>
+        Rewrite(records => [.. records.Select(r => r.Id == record.Id ? record : r)]);
+
     /// <summary>Deletes everything.</summary>
     public void Clear() => Rewrite(_ => []);
 

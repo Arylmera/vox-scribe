@@ -14,6 +14,11 @@ public static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Record(e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => Record(e.Exception);
 
+        // Asks the running copy and leaves. Never starts one: a Stream Deck key pressed while the
+        // app is closed should not open a window instead of a microphone.
+        if (VoxScribe.Core.RemoteControl.Parse(args) is { } action)
+            return VoxScribe.Core.RemoteControl.Send(action) ? 0 : 1;
+
         PlatformFactory.InstallResolver();
 
         // The executable moved when the app was renamed; a login entry created under the old

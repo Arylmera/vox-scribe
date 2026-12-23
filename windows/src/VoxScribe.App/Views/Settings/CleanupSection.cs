@@ -36,6 +36,20 @@ internal static class CleanupSection
                 Panels.Labelled("MODEL", model),
                 Panels.Labelled("EDIT MODEL", editModel),
                 Panels.Labelled("API KEY", apiKey),
+                Panels.Labelled("STYLE PER WINDOW", new StackPanel
+                {
+                    Spacing = Tokens.Space.Snug,
+                    Children =
+                    {
+                        Panels.Note("When the window's title contains the word, the cleanup follows the "
+                            + "style: “no capitals, no final full stop” for a chat, for example. It changes "
+                            + "punctuation and layout, not your words. The title stays on this PC."),
+                        PairList.Build(
+                            () => [.. (settings.Data.Tones ?? []).Select(t => (t.TitleContains, t.Tone))],
+                            pairs => save(settings.Data with { Tones = [.. pairs.Select(p => new AppTone(p.Key, p.Value))] }),
+                            "Word in the window title", "Style to follow", multiline: false),
+                    },
+                }),
                 ConnectionTester.Build(() => (
                     settings.Data.CleanupEndpoint,
                     settings.Data.CleanupModel,

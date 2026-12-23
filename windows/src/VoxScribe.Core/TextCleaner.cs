@@ -61,6 +61,12 @@ public sealed class TextCleaner
     public static TimeSpan TimeoutFor(string text) =>
         TimeSpan.FromSeconds(Math.Min(30, 5 + (text.Length / 100.0)));
 
+    /// <summary>The system prompt, with the window's style last so it wins over the defaults.</summary>
+    public static string PromptFor(string? tone) => string.IsNullOrWhiteSpace(tone)
+        ? SystemPrompt
+        : SystemPrompt + " Style for this window, applied through punctuation, capitals and layout "
+            + "only, never by changing the words: " + tone.Trim();
+
     private readonly Uri _endpoint;
     private readonly string _model;
     private readonly string? _apiKey;
@@ -87,12 +93,17 @@ public sealed class TextCleaner
         (await TryCleanAsync(text, cancellationToken).ConfigureAwait(false)).Text;
 
     /// <summary>Repairs <paramref name="text"/>, reporting whether the repair was actually used.</summary>
-    public async Task<CleanupOutcome> TryCleanAsync(string text, CancellationToken cancellationToken)
+    public Task<CleanupOutcome> TryCleanAsync(string text, CancellationToken cancellationToken) =>
+        TryCleanAsync(text, tone: null, cancellationToken);
+
+    /// <summary>Repairs <paramref name="text"/>, with an optional style for the target window.</summary>
+    /// <remarks>The vetting is unchanged, so a tone that rewrites the words is thrown away.</remarks>
+    public async Task<CleanupOutcome> TryCleanAsync(string text, string? tone, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text)) return new CleanupOutcome(text, Succeeded: true);
 
         var reply = await ChatCompletion.SendAsync(
-            _endpoint, _model, _apiKey, SystemPrompt, text,
+            _endpoint, _model, _apiKey, PromptFor(tone), text,
             // Enough for the repaired text and nothing more. A model that starts explaining
             // itself gets cut off, and Vet() then throws the fragment away.
             maxTokens: 64 + (text.Length / 2), TimeoutFor(text), cancellationToken).ConfigureAwait(false);

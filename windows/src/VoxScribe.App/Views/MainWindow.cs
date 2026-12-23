@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using VoxScribe.App.Design;
 using VoxScribe.Core;
@@ -134,6 +135,8 @@ public sealed class MainWindow : Window
     /// <summary>Rebuilds every control in the current theme, keeping the page and the search texts.</summary>
     private void Rebuild()
     {
+        MotionPreference.Refresh();
+
         // A theme picked on the Appearance tab must come back on the Appearance tab.
         if (_host.Content is SettingsPage open)
         {
@@ -169,7 +172,14 @@ public sealed class MainWindow : Window
         root.Children.Add(Panels.Docked(Shell.Nav(ShowPage, _nav), Dock.Left));
         root.Children.Add(content);
 
-        Background = Tokens.Brushes.Chassis;
+        // Mica only, never Acrylic: it is a flat tint of the wallpaper, so text on the ground keeps
+        // its contrast. Windows 10 has no Mica and shows the solid ground.
+        GlassPreference.Refresh();
+        var glass = Themes.Active.Translucent && !GlassPreference.Opaque;
+        TransparencyLevelHint = glass ? [WindowTransparencyLevel.Mica, WindowTransparencyLevel.None] : [WindowTransparencyLevel.None];
+        Background = glass && ActualTransparencyLevel == WindowTransparencyLevel.Mica
+            ? new SolidColorBrush(Tokens.Colors.Chassis, Tokens.Material.GlassGroundOpacity)
+            : Tokens.Brushes.Chassis;
         Content = root;
         ShowPage(_page);
     }
@@ -194,7 +204,11 @@ public sealed class MainWindow : Window
         if (_composition is null) return Panels.EmptyState("NO RECORDINGS", "Hold the push-to-talk key and speak.");
 
         // Cached: the frame is the view's parent and must not be rebuilt on every visit.
-        _history ??= new TranscriptionsView(_composition.Transcripts, _composition.FailedDictations) { SearchText = _historySearch };
+        _history ??= new TranscriptionsView(_composition.Transcripts, _composition.FailedDictations,
+            dictionary: _composition.Dictionary, import: _composition.ImportAudio)
+        {
+            SearchText = _historySearch,
+        };
         return _historyPage ??= Framed("History", _history);
     }
 

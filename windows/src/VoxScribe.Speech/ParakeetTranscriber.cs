@@ -46,6 +46,9 @@ public sealed class ParakeetTranscriber : ITranscriber
     private readonly string _modelDirectory;
     private OfflineRecognizer? _recognizer;
 
+    /// <summary>Quitting during an import must not free the native model under a decode.</summary>
+    private readonly Lock _decoding = new();
+
     /// <summary>Points the engine at a folder of model files.</summary>
     /// <param name="modelDirectory">
     /// Must contain <c>encoder.int8.onnx</c>, <c>decoder.int8.onnx</c>,
@@ -136,22 +139,29 @@ public sealed class ParakeetTranscriber : ITranscriber
         CancellationToken cancellationToken)
     {
         if (samples.Length == 0) return ValueTask.FromResult(string.Empty);
-        if (_recognizer is null) throw new TranscriptionFailedException("speech model not loaded");
-
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var stream = _recognizer.CreateStream();
-        stream.AcceptWaveform(AudioChunk.SampleRate, samples.ToArray());
-        _recognizer.Decode(stream);
+        lock (_decoding)
+        {
+            if (_recognizer is null) throw new TranscriptionFailedException("speech model not loaded");
 
-        return ValueTask.FromResult(stream.Result.Text?.Trim() ?? string.Empty);
+            using var stream = _recognizer.CreateStream();
+            stream.AcceptWaveform(AudioChunk.SampleRate, samples.ToArray());
+            _recognizer.Decode(stream);
+
+            return ValueTask.FromResult(stream.Result.Text?.Trim() ?? string.Empty);
+        }
     }
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
-        _recognizer?.Dispose();
-        _recognizer = null;
+        lock (_decoding)
+        {
+            _recognizer?.Dispose();
+            _recognizer = null;
+        }
+
         return ValueTask.CompletedTask;
     }
 }

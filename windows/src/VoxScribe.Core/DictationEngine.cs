@@ -76,12 +76,10 @@ public sealed class DictationEngine : IAsyncDisposable
     private readonly ITextInjector _injector;
     private readonly IClock _clock;
     private readonly Func<IReadOnlyList<DictionaryEntry>> _dictionary;
-    private readonly IHotkeySource? _cleanupHotkey;
-    private readonly IHotkeySource? _cancelHotkey;
-    private readonly IHotkeySource? _undoHotkey;
-    private readonly IHotkeySource? _commandHotkey;
-    private readonly IHotkeySource? _editHotkey;
-    private readonly IHotkeySource? _orcaHotkey;
+
+    /// <summary>The shortcuts dictation can live without, each with what its press does.</summary>
+    private readonly List<(IHotkeySource Key, EventHandler Pressed, bool Holds)> _optional = [];
+
     private readonly IFocusAnchor? _focusAnchor;
     private readonly VoiceChatMuter? _voiceChat;
     private readonly DictationCues? _cues;
@@ -117,6 +115,9 @@ public sealed class DictationEngine : IAsyncDisposable
 
     /// <summary>Fixed at press, like the cleanup flag, so a mid-utterance toggle cannot double-type.</summary>
     private bool _anchoredThisUtterance;
+
+    /// <summary>Where the utterance in progress goes. Chosen at press, kept until the next one.</summary>
+    private UtteranceMode _mode;
 
     /// <summary>
     /// Whether the press that started the utterance left a field worth coming back to. False
@@ -247,45 +248,27 @@ public sealed class DictationEngine : IAsyncDisposable
         _hotkey.Pressed += OnPlainPressed;
         _hotkey.Released += OnReleased;
 
-        if (cleanupHotkey is not null)
-        {
-            _cleanupHotkey = cleanupHotkey;
-            cleanupHotkey.Pressed += OnCleanupPressed;
-            cleanupHotkey.Released += OnReleased;
-        }
+        // A command is tidied when a cleaner exists — what reaches Claude should read well — and
+        // it never anchors: the target is found by title at release, not remembered from press.
+        // Orca is the same: nothing is typed, Orca puts the text in the chat.
+        // An edit is never cleaned (the instruction is not the text) and anchors like a dictation:
+        // the selection lives in the window that had focus at press. Whether an endpoint is
+        // configured is checked at release, in EditSelectionAsync — not here, so the chord
+        // records like any other and the pill is visible when the explanation lands.
+        AddOptional(cleanupHotkey, (_, _) => Pressed(UtteranceMode.Dictation, clean: true), holds: true);
+        AddOptional(cancelHotkey, (_, _) => _ = CancelAsync(), holds: false);
+        AddOptional(undoHotkey, (_, _) => _ = UndoLastDictationAsync(CancellationToken.None), holds: false);
+        AddOptional(commandHotkey, (_, _) => Pressed(UtteranceMode.Command, clean: true), holds: true);
+        AddOptional(editHotkey, (_, _) => Pressed(UtteranceMode.Edit, clean: false), holds: true);
+        AddOptional(orcaHotkey, (_, _) => Pressed(UtteranceMode.Orca, clean: true), holds: true);
+    }
 
-        if (cancelHotkey is not null)
-        {
-            _cancelHotkey = cancelHotkey;
-            cancelHotkey.Pressed += OnCancelPressed;
-        }
-
-        if (undoHotkey is not null)
-        {
-            _undoHotkey = undoHotkey;
-            undoHotkey.Pressed += OnUndoPressed;
-        }
-
-        if (commandHotkey is not null)
-        {
-            _commandHotkey = commandHotkey;
-            commandHotkey.Pressed += OnCommandPressed;
-            commandHotkey.Released += OnReleased;
-        }
-
-        if (editHotkey is not null)
-        {
-            _editHotkey = editHotkey;
-            editHotkey.Pressed += OnEditPressed;
-            editHotkey.Released += OnReleased;
-        }
-
-        if (orcaHotkey is not null)
-        {
-            _orcaHotkey = orcaHotkey;
-            orcaHotkey.Pressed += OnOrcaPressed;
-            orcaHotkey.Released += OnReleased;
-        }
+    private void AddOptional(IHotkeySource? key, EventHandler pressed, bool holds)
+    {
+        if (key is null) return;
+        key.Pressed += pressed;
+        if (holds) key.Released += OnReleased;
+        _optional.Add((key, pressed, holds));
     }
 
     /// <summary>
@@ -295,10 +278,10 @@ public sealed class DictationEngine : IAsyncDisposable
     public string CommandWindowTitle { get; set; } = "Claude";
 
     /// <summary>Whether the utterance in progress is a command-mode one. Drives the badge.</summary>
-    public bool CommandThisUtterance { get; private set; }
+    public bool CommandThisUtterance => _mode == UtteranceMode.Command;
 
     /// <summary>Whether the utterance in progress goes to an Orca chat. Drives the badge.</summary>
-    public bool OrcaThisUtterance { get; private set; }
+    public bool OrcaThisUtterance => _mode == UtteranceMode.Orca;
 
     /// <summary>
     /// Sends a finished Orca-chord dictation to the last Orca chat you wrote in. Null leaves the
@@ -340,12 +323,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
         // The other shortcuts are conveniences: if their hooks fail to install, dictation
         // must still work from the first.
-        _cleanupHotkey?.Start();
-        _cancelHotkey?.Start();
-        _undoHotkey?.Start();
-        _commandHotkey?.Start();
-        _editHotkey?.Start();
-        _orcaHotkey?.Start();
+        foreach (var (key, _, _) in _optional) key.Start();
         return _hotkey.Start();
     }
 
@@ -357,11 +335,7 @@ public sealed class DictationEngine : IAsyncDisposable
     public void BeginCommand()
     {
         if (State != DictationState.Idle) return;
-        _cleanThisUtterance = true;
-        CommandThisUtterance = true;
-        OrcaThisUtterance = false;
-        EditThisUtterance = false;
-        _anchorRequested = false;
+        Choose(UtteranceMode.Command, clean: true);
         _ = BeginAsync();
     }
 
@@ -370,6 +344,14 @@ public sealed class DictationEngine : IAsyncDisposable
     /// releases, and the band's Envoyer button must still stop. No-op unless recording.
     /// </summary>
     public void EndUtterance() => _ = EndAsync();
+
+    /// <summary>Starts a plain dictation without its shortcut, exactly as the shortcut would.</summary>
+    public void BeginDictation()
+    {
+        if (State != DictationState.Idle) return;
+        Choose(UtteranceMode.Dictation, clean: false);
+        _ = BeginAsync();
+    }
 
     /// <summary>
     /// Hands a finished command to the armed Claude Code session before the window-title path is
@@ -392,7 +374,7 @@ public sealed class DictationEngine : IAsyncDisposable
     public Func<string, string, CancellationToken, Task<EditOutcome>>? Edit { get; set; }
 
     /// <summary>True while the current or last utterance came from the Edit chord.</summary>
-    public bool EditThisUtterance { get; private set; }
+    public bool EditThisUtterance => _mode == UtteranceMode.Edit;
 
     /// <summary>Longest selection an edit will send; past it the edit is refused.</summary>
     public const int MaxEditSelection = 8000;
@@ -548,6 +530,15 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </summary>
     public bool AnchorFocus { get; set; }
 
+    /// <summary>The block to type instead of a dictation that is exactly a snippet's phrase, or null.</summary>
+    public Func<string, string?>? ExpandSnippet { get; set; }
+
+    /// <summary>Reads the focused window's title, for the per-window tone.</summary>
+    public Func<string?>? ForegroundTitle { get; set; }
+
+    /// <summary>The window that had focus when this utterance began; null for commands.</summary>
+    public string? WindowTitle { get; private set; }
+
     /// <summary>
     /// Whether the utterance in progress is being typed phrase by phrase.
     /// </summary>
@@ -559,7 +550,7 @@ public sealed class DictationEngine : IAsyncDisposable
     /// effect on every raw dictation.
     /// </remarks>
     private bool InjectIncrementally =>
-        IncrementalInjection && !_cleanThisUtterance && !EditThisUtterance && !_anchoredThisUtterance && !CommandThisUtterance && !OrcaThisUtterance;
+        IncrementalInjection && _mode == UtteranceMode.Dictation && !_cleanThisUtterance && !_anchoredThisUtterance;
 
     /// <summary>
     /// Optional repair pass applied to the finished utterance before it is reported and
@@ -595,25 +586,7 @@ public sealed class DictationEngine : IAsyncDisposable
     public bool CleaningThisUtterance =>
         _cleanThisUtterance && Cleanup is not null;
 
-    private void OnPlainPressed(object? sender, EventArgs e) => Pressed(cleanup: false, command: false, edit: false, orca: false, sender, e);
-
-    private void OnCleanupPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: false, edit: false, orca: false, sender, e);
-
-    // A command is tidied when a cleaner exists — what reaches Claude should read well — and
-    // it never anchors: the target is found by title at release, not remembered from press.
-    private void OnCommandPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: true, edit: false, orca: false, sender, e);
-
-    // Tidied like a command, and never anchored: nothing is typed, Orca puts the text in the chat.
-    private void OnOrcaPressed(object? sender, EventArgs e) => Pressed(cleanup: true, command: false, edit: false, orca: true, sender, e);
-
-    private void OnUndoPressed(object? sender, EventArgs e) => _ = UndoLastDictationAsync(CancellationToken.None);
-
-    // An edit is never cleaned (the instruction is not the text) and anchors like a dictation:
-    // the selection lives in the window that had focus at press. Whether an endpoint is
-    // configured is checked at release, in EditSelectionAsync — not here, so the chord
-    // records like any other and the pill is visible when the explanation lands.
-    private void OnEditPressed(object? sender, EventArgs e) =>
-        Pressed(cleanup: false, command: false, edit: true, orca: false, sender, e);
+    private void OnPlainPressed(object? sender, EventArgs e) => Pressed(UtteranceMode.Dictation, clean: false);
 
     /// <summary>
     /// Chooses the mode, then runs the shared press path.
@@ -624,29 +597,22 @@ public sealed class DictationEngine : IAsyncDisposable
     /// letting either flip the mode mid-utterance would mean phrases already typed
     /// incrementally and then typed again, whole, at the end.
     /// </remarks>
-    private void Pressed(bool cleanup, bool command, bool edit, bool orca, object? sender, EventArgs e)
+    private void Pressed(UtteranceMode mode, bool clean)
     {
-        if (State == DictationState.Idle)
-        {
-            // Conversation mode claims every chord but the two that name their own target.
-            command |= !edit && !orca && SendEverything?.Invoke() == true;
-            _cleanThisUtterance = cleanup;
-            CommandThisUtterance = command;
-            OrcaThisUtterance = orca;
-            EditThisUtterance = edit;
-            _anchorRequested = !command && !orca;
-        }
+        if (State == DictationState.Idle) Choose(mode, clean);
 
-        OnPressed(sender, e);
-    }
-
-    private void OnPressed(object? sender, EventArgs e)
-    {
         if (ToggleMode) Toggle();
         else _ = BeginAsync();
     }
 
-    private void OnCancelPressed(object? sender, EventArgs e) => _ = CancelAsync();
+    private void Choose(UtteranceMode mode, bool clean)
+    {
+        // Conversation mode claims every dictation, but not the chords that name their own target.
+        if (mode == UtteranceMode.Dictation && SendEverything?.Invoke() == true) mode = UtteranceMode.Command;
+        _mode = mode;
+        _cleanThisUtterance = clean;
+        _anchorRequested = mode is UtteranceMode.Dictation or UtteranceMode.Edit;
+    }
 
     private void OnReleased(object? sender, EventArgs e)
     {
@@ -682,6 +648,9 @@ public sealed class DictationEngine : IAsyncDisposable
             _anchorCapture = _anchoredThisUtterance
                 ? _focusAnchor!.CaptureAsync(CancellationToken.None).AsTask()
                 : null;
+
+            // At press, like the anchor: that is the window the words are meant for.
+            WindowTitle = CommandThisUtterance || OrcaThisUtterance ? null : ForegroundTitle?.Invoke();
 
             _capturedSamples = 0;
             _zeroSamples = 0;
@@ -828,7 +797,14 @@ public sealed class DictationEngine : IAsyncDisposable
         }
 
         var spoken = segments.Where(s => s.Text.Length > 0).ToArray();
-        if (spoken.Length == 0) return;
+        if (spoken.Length == 0)
+        {
+            // Nothing passed the speech floor: say so, or a turned-down microphone looks like a
+            // broken app. A muted one (exact zeros) has already been reported while recording.
+            if (pending.Length == 0 && _zeroSamples >= 0 && _capturedSamples >= BlockedMicrophoneSeconds * AudioChunk.SampleRate)
+                ReportNotice("Heard nothing — is the right microphone selected and loud enough?");
+            return;
+        }
 
         var joined = new StringBuilder();
         foreach (var segment in spoken) joined.Append(Separator(joined.ToString())).Append(segment.Text);
@@ -840,13 +816,17 @@ public sealed class DictationEngine : IAsyncDisposable
             return;
         }
 
+        // A stored block goes out exactly as written, so the cleanup model never sees it.
+        var snippet = ExpandSnippet?.Invoke(text);
+        text = snippet ?? text;
+
         // Before Completed, so the history keeps what was actually typed. Skipped in
         // incremental mode, where the phrases are already in the target window and there is
         // nothing left to improve.
         string? rawText = null;
         TimeSpan? cleanupTime = null;
         bool? cleanupFailed = null;
-        if (_cleanThisUtterance && Cleanup is { } cleanup)
+        if (snippet is null && _cleanThisUtterance && Cleanup is { } cleanup)
         {
             var beforeCleanup = text;
             var startedAt = _clock.Now;
@@ -872,7 +852,13 @@ public sealed class DictationEngine : IAsyncDisposable
 
         // In incremental mode every segment was typed as it landed, so there is nothing left
         // to type — injecting here would double the whole utterance.
-        if (InjectIncrementally) return;
+        if (InjectIncrementally)
+        {
+            // The phrase itself was typed as it landed: take it back, then type its block.
+            if (snippet is null || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
+            if (await _injector.InjectAsync(text, CancellationToken.None).ConfigureAwait(false)) Journal.Record(text);
+            return;
+        }
 
         if (CommandThisUtterance)
         {
@@ -1202,44 +1188,11 @@ public sealed class DictationEngine : IAsyncDisposable
         _hotkey.Released -= OnReleased;
         _hotkey.Dispose();
 
-        if (_cleanupHotkey is not null)
+        foreach (var (key, pressed, holds) in _optional)
         {
-            _cleanupHotkey.Pressed -= OnCleanupPressed;
-            _cleanupHotkey.Released -= OnReleased;
-            _cleanupHotkey.Dispose();
-        }
-
-        if (_cancelHotkey is not null)
-        {
-            _cancelHotkey.Pressed -= OnCancelPressed;
-            _cancelHotkey.Dispose();
-        }
-
-        if (_undoHotkey is not null)
-        {
-            _undoHotkey.Pressed -= OnUndoPressed;
-            _undoHotkey.Dispose();
-        }
-
-        if (_commandHotkey is not null)
-        {
-            _commandHotkey.Pressed -= OnCommandPressed;
-            _commandHotkey.Released -= OnReleased;
-            _commandHotkey.Dispose();
-        }
-
-        if (_editHotkey is not null)
-        {
-            _editHotkey.Pressed -= OnEditPressed;
-            _editHotkey.Released -= OnReleased;
-            _editHotkey.Dispose();
-        }
-
-        if (_orcaHotkey is not null)
-        {
-            _orcaHotkey.Pressed -= OnOrcaPressed;
-            _orcaHotkey.Released -= OnReleased;
-            _orcaHotkey.Dispose();
+            key.Pressed -= pressed;
+            if (holds) key.Released -= OnReleased;
+            key.Dispose();
         }
 
         if (_recording is not null)
@@ -1254,6 +1207,21 @@ public sealed class DictationEngine : IAsyncDisposable
         await _capture.DisposeAsync().ConfigureAwait(false);
         await _transcriber.DisposeAsync().ConfigureAwait(false);
         _gate.Dispose();
+    }
+
+    private enum UtteranceMode
+    {
+        /// <summary>Typed where the caret is.</summary>
+        Dictation,
+
+        /// <summary>Sent to Claude, with Return.</summary>
+        Command,
+
+        /// <summary>An instruction that rewrites the selection.</summary>
+        Edit,
+
+        /// <summary>Handed to an Orca chat.</summary>
+        Orca,
     }
 
     /// <summary>One transcribed segment, the corrections it took, and whether it never got its text.</summary>

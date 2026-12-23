@@ -108,7 +108,8 @@ internal static class SpeechSection
             {
                 status,
                 Panels.Note("Optional. Parakeet transcribes on this PC's processor, with no server: "
-                    + "download it once (about 661 MB). Not needed when a remote server is set below."),
+                    + "download it once (about 661 MB). With a remote server set below, it takes over only while "
+                    + "that server is down, and leaves memory a minute after its last use."),
                 Download(),
             },
         };

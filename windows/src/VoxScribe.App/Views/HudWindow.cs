@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -41,6 +42,7 @@ public sealed class HudWindow : Window
     private readonly Stopwatch _noticeClock = new();
     private readonly Stopwatch _latencyClock = new();
     private readonly DispatcherTimer _timerTick;
+    private readonly TextBlock _announcer = new() { Opacity = 0 };
 
     private PillFace _face;
     private Mascot? _mascot;
@@ -81,8 +83,10 @@ public sealed class HudWindow : Window
 
         _mascotKey = KeyOf(settings.Data);
         _mascot = Mascots.Active(settings.Data);
+        RefreshPreferences();
         _face = CreateFace();
-        Content = _face;
+        Dress();
+        AutomationProperties.SetLiveSetting(_announcer, AutomationLiveSetting.Assertive);
         ApplyMode();
 
         // Swapped only between dictations: a theme or mascot change never repaints one in progress.
@@ -165,6 +169,43 @@ public sealed class HudWindow : Window
         return face;
     }
 
+    /// <summary>
+    /// The face, plus an invisible line a screen reader speaks. In a Canvas, so it takes no room
+    /// and the mascot window still sizes to the mascot.
+    /// </summary>
+    private void Dress()
+    {
+        (_announcer.Parent as Canvas)?.Children.Clear();
+        Content = new Panel { Children = { _face, new Canvas { Children = { _announcer }, IsHitTestVisible = false } } };
+    }
+
+    /// <summary>What to say for a phase; null keeps quiet.</summary>
+    internal static string? Announcement(PillState state) => state.Phase switch
+    {
+        PillPhase.Recording => "Recording",
+        PillPhase.Working => "Transcribing",
+        PillPhase.Latency => "Done",
+        PillPhase.Notice => state.Text,
+        _ => null,
+    };
+
+    private void Show(PillState state)
+    {
+        _face.Update(state);
+
+        // Only once on screen: a reader does not hear a change made in a hidden window.
+        if (IsVisible && Announcement(state) is { } said && _announcer.Text != said) _announcer.Text = said;
+    }
+
+    /// <summary>Reads the Windows switches again; true when one changed.</summary>
+    private static bool RefreshPreferences()
+    {
+        var before = (MotionPreference.Reduced, GlassPreference.Opaque);
+        MotionPreference.Refresh();
+        GlassPreference.Refresh();
+        return before != (MotionPreference.Reduced, GlassPreference.Opaque);
+    }
+
     private void ApplyMode()
     {
         if (_mascot is null)
@@ -192,7 +233,7 @@ public sealed class HudWindow : Window
         if (IsVisible && wasMascot != (_mascot is not null)) Hide();
 
         _face = CreateFace();
-        Content = _face;
+        Dress();
         ApplyMode();
     }
 
@@ -209,7 +250,7 @@ public sealed class HudWindow : Window
                 if (!_noticeClock.IsRunning) _noticeClock.Restart();
                 if (IsVisible && _noticeClock.Elapsed < Tokens.Motion.NoticeLinger)
                 {
-                    _face.Update(new PillState(PillPhase.Notice, 0, _clock.Elapsed, Mode(), notice));
+                    Show(new PillState(PillPhase.Notice, 0, _clock.Elapsed, Mode(), notice));
                     return;
                 }
             }
@@ -224,7 +265,7 @@ public sealed class HudWindow : Window
                 if (!_latencyClock.IsRunning) _latencyClock.Restart();
                 if (IsVisible && _latencyClock.Elapsed < Tokens.Motion.LatencyLinger)
                 {
-                    _face.Update(new PillState(PillPhase.Latency, 0, latency, Mode(), string.Empty,
+                    Show(new PillState(PillPhase.Latency, 0, latency, Mode(), string.Empty,
                         Cleanup: _lastCleanup, CleanupFailed: _lastCleanupFailed));
                     return;
                 }
@@ -242,16 +283,23 @@ public sealed class HudWindow : Window
             }
             else
             {
-                _face.Update(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, Mode(), string.Empty));
+                Show(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, Mode(), string.Empty));
                 ShowIfHidden(idle: true);
             }
 
             _clock.Reset();
+            _announcer.Text = null;
             return;
         }
 
         var recording = state == DictationState.Recording;
-        if (recording && !_clock.IsRunning) _clock.Restart();
+        if (recording && !_clock.IsRunning)
+        {
+            // Faces read these when they are built.
+            if (RefreshPreferences()) Rebuild();
+            _clock.Restart();
+        }
+
         if (!recording) _clock.Stop();
 
         // The linger counts from the moment the engine idles; a new press forgets the old reading.
@@ -260,7 +308,7 @@ public sealed class HudWindow : Window
 
         // Perceptual lift: speech RMS sits low in [0,1]; gain then sqrt makes it visibly move.
         var level = recording ? Math.Sqrt(Math.Clamp(_engine.Level * Tokens.Motion.LevelGain, 0, 1)) : 0;
-        _face.Update(new PillState(
+        Show(new PillState(
             recording ? PillPhase.Recording : PillPhase.Working, level, _clock.Elapsed, Mode(), _engine.PartialText));
 
         ShowIfHidden(idle: false);

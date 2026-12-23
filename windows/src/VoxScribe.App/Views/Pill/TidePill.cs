@@ -150,7 +150,7 @@ internal sealed class LiquidWave : Control
         _working = working;
         var target = working ? WorkingAmplitude : MaxAmplitude * level;
         _amplitude += (target - _amplitude) * Smoothing;
-        _phase += PhaseStep;
+        if (!MotionPreference.Reduced) _phase += PhaseStep;
         InvalidateVisual();
     }
 

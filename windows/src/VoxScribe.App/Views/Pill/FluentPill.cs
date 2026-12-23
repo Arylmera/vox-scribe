@@ -157,7 +157,7 @@ internal sealed class MicHalo : Control
     {
         _level = level;
         _working = working;
-        if (working) _spin = (_spin + SpinStep) % 360;
+        if (working && !MotionPreference.Reduced) _spin = (_spin + SpinStep) % 360;
         InvalidateVisual();
     }
 

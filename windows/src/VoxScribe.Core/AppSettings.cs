@@ -107,6 +107,15 @@ public sealed record SettingsData
     /// </remarks>
     public bool AnchorFocus { get; set; } = true;
 
+    /// <summary>Phrases that type a stored block when dictated alone.</summary>
+    public IReadOnlyList<Snippet>? Snippets { get; init; }
+
+    /// <summary>Per-window styles for the cleanup pass, first match wins.</summary>
+    public IReadOnlyList<AppTone>? Tones { get; init; }
+
+    /// <summary>Names of the shortcuts that need a double tap; see <see cref="DoubleTapHotkey"/>.</summary>
+    public IReadOnlyList<string>? DoubleTapShortcuts { get; init; }
+
     /// <summary>Whether to look for a newer release at start-up. It only ever offers.</summary>
     public bool CheckUpdatesAtStartup { get; set; } = true;
 

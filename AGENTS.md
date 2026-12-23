@@ -14,7 +14,7 @@ Parakeet through sherpa-onnx for speech, all under `windows/`.
 
 It works and is in daily use (version in `windows/Directory.Version.props`): push-to-talk with a recordable chord,
 streaming transcription while you speak, a dictation pill, tray, start-at-login, an
-installer, and five selectable themes (Paper, Orb, Tide, Mono, Fluent), each with light and
+installer, and six selectable themes (Paper, Orb, Tide, Mono, Fluent, Glass), each with light and
 dark palettes and curated accents. Local Parakeet and a remote OpenAI-compatible STT gateway
 are both wired and both exercised by hand.
 
@@ -89,6 +89,17 @@ line you wrote. It skips Orca's own prompts, which are a worker's dispatch pream
 the focused window is the game. Conversation mode does not take this chord. If Orca changes
 the wording of its preamble or mail, `OrcaChat.IsFromOrca` must follow.
 
+**The local model is not loaded while the gateway works.** `FallbackTranscriber` creates Parakeet
+only after a gateway failure and unloads it 60 seconds after its last use. The owner does not
+want the RAM held, so do not preload it to save the first phrase's wait.
+
+**Every shortcut hook is wrapped in `DoubleTapHotkey`, even with double tap off.** Off, it passes
+everything through. `PlatformFactory` unwraps it to reach the real hook. It also needs the other
+keys (`IKeyActivity`), or Ctrl+C then Ctrl+V reads as a double tap on Ctrl.
+
+**A second launch with `--dictate`, `--command`, `--stop` or `--cancel` opens no window.**
+`RemoteControl` passes the word to the running copy over a pipe only the same user can open.
+
 **The Claude Code plugin is almost empty on purpose.** `claude-plugin/` (listed by
 `.claude-plugin/marketplace.json`, so `/plugin marketplace add Arylmera/vox-scribe` works)
 holds `/parle`, `/say`, the Orca chord's prompt hook (above) and a PowerShell hook that only drops the transcript path and the
@@ -123,7 +134,7 @@ duration token. **Views must not contain literal values.** If a component needs 
 isn't a token, add the token rather than inlining it. A number only one control's own drawing
 uses (a pill face's width, a wave's frequency) is a named `private const` in that control.
 
-**Five themes, one skeleton.** A theme is data — `Design/ThemeCatalog.cs`: a light and a dark
+**Six themes, one skeleton.** A theme is data — `Design/ThemeCatalog.cs`: a light and a dark
 `Palette`, curated `AccentVariant`s (each with a light and a dark value), its fonts, and a
 handful of layout knobs (`ThemeModel.cs`). `Themes.Apply(theme, variant, dark)` writes them into
 `Tokens` and raises `Themes.Changed`; every window rebuilds its C#-built content on that
@@ -144,6 +155,10 @@ all of it live in `.superpowers/mockups/`.
 
 Fonts: Instrument Serif, Geist, Geist Mono, Figtree and JetBrains Mono are bundled under
 `Assets/Fonts/` with their OFL licences; Fluent uses system Segoe UI Variable and Cascadia Mono.
+
+Glass is the only see-through theme. `GlassTests` checks its pill text over pure black and pure
+white, so lowering the tint's alpha fails there. Its main window asks for Mica, never Acrylic.
+`GlassPreference.Opaque` makes both solid when Windows transparency is off or contrast is high.
 
 Two rules that are not negotiable, pinned by `VoxScribe.App.Tests/Design/`:
 

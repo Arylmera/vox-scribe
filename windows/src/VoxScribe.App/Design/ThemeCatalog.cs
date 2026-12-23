@@ -6,7 +6,7 @@ namespace VoxScribe.App.Design;
 internal static class ThemeCatalog
 {
     /// <summary>All themes.</summary>
-    public static IReadOnlyList<ThemeDefinition> All { get; } = [Paper(), Orb(), Tide(), Mono(), Fluent()];
+    public static IReadOnlyList<ThemeDefinition> All { get; } = [Paper(), Orb(), Tide(), Mono(), Fluent(), Glass()];
 
     private static ThemeDefinition Paper() => new()
     {
@@ -213,5 +213,47 @@ internal static class ThemeCatalog
         List = ListStyle.Card,
         ContentOnSurface = true,
         Pill = PillKind.Fluent,
+    };
+
+    private static ThemeDefinition Glass() => new()
+    {
+        Id = "glass",
+        Label = "Glass",
+        Description = "Clear and lit",
+        Light = new(0xE6ECF4, 0xF7FAFD, 0xFFFFFF, 0xCFD8E4, 0xDCE5F0, 0x0C1018, 0x465062, 0xFFFFFF,
+            PillFill: 0xD0F7FAFF, PillEdge: 0x60FFFFFF, PillRule: 0xFFCFD8E4),
+        Dark = new(0x0B0F16, 0x151B25, 0x1D2531, 0x2C3645, 0x202938, 0xF3F6FB, 0xB4BFCE, 0x0B0F16,
+            PillFill: 0xD0101620, PillEdge: 0x40FFFFFF, PillRule: 0xFF2C3645),
+        Variants =
+        [
+            new("azure", "Azure", 0x1F5FBF, 0x7DB7FF),
+            new("iris", "Iris", 0x7A3FB0, 0xD3A8FF),
+            new("jade", "Jade", 0x0B6E48, 0x6FE3A8),
+            new("citrus", "Citrus", 0x7A5408, 0xF2C661),
+            new("graphite", "Graphite", 0x465062, 0xC3CDDB),
+        ],
+        Display = FontFaces.Geist,
+        DisplayWeight = FontWeight.SemiBold,
+        Body = FontFaces.Geist,
+        Mono = FontFaces.GeistMono,
+        StatNumerals = FontFaces.Geist,
+        StatWeight = FontWeight.SemiBold,
+        HeadlineSize = 34,
+        StatSize = 32,
+        Headline = null,
+        CardRadius = 18,
+        ButtonRadius = 999,
+        PillRadius = 999,
+        Nav = NavStyle.FloatingCard,
+        NavWidth = 196,
+        NavSelection = Selection.Tint,
+        TabSelection = Selection.Tint,
+        Stats = StatStyle.Cards,
+        HeroStat = HeroStyle.Accent,
+        List = ListStyle.Card,
+        WordmarkLead = "VoxScribe",
+        WordmarkSize = 19,
+        Translucent = true,
+        Pill = PillKind.Glass,
     };
 }

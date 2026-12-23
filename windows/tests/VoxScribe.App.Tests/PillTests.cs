@@ -148,7 +148,7 @@ public sealed class PillTests
         // Orb and Tide are too tight for the full "clean 0.7s"/"clean failed" split (see
         // The_cleanup_split_fits_the_pill) and fall back to the spec's short form instead:
         // "1.2s · 0.7s" / "1.2s · raw".
-        var shortForm = theme.Pill is PillKind.Orb or PillKind.Tide;
+        var shortForm = theme.Pill is PillKind.Orb or PillKind.Tide or PillKind.Glass;
 
         face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "CLEAN", string.Empty,
             Cleanup: TimeSpan.FromSeconds(0.7)));
@@ -239,6 +239,7 @@ public sealed class PillTests
         PillFace.Create(PillKind.Tide).ShouldBeOfType<TidePill>();
         PillFace.Create(PillKind.Mono).ShouldBeOfType<MonoPill>();
         PillFace.Create(PillKind.Fluent).ShouldBeOfType<FluentPill>();
+        PillFace.Create(PillKind.Glass).ShouldBeOfType<GlassPill>();
     }
 
     [AvaloniaFact]

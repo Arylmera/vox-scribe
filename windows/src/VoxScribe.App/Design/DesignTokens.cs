@@ -300,6 +300,12 @@ public static class Tokens
     /// <summary>The fixed dimensions of the app's own furniture.</summary>
     public static class Material
     {
+        /// <summary>How much of the Glass theme's ground covers the Mica behind it.</summary>
+        public const double GlassGroundOpacity = 0.55;
+
+        /// <summary>The lit top edge of a Glass card.</summary>
+        public const double GlassEdgeOpacity = 0.35;
+
         /// <summary>Indicator lamp diameter.</summary>
         public const double LampSize = 7;
 

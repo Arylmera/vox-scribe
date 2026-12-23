@@ -131,6 +131,19 @@ public sealed class UiAutomationFocusAnchor : IFocusAnchor
     [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
     private static extern uint GetWindowProcess(IntPtr hwnd, out uint processId);
 
+    /// <summary>The focused window's title; empty when it has none.</summary>
+    public static string ForegroundTitle()
+    {
+        // Our own window is skipped: asking it would wait on the UI thread, from the keyboard hook.
+        var window = GetForegroundWindow();
+        _ = GetWindowProcess(window, out var owner);
+        if (owner == (uint)Environment.ProcessId) return string.Empty;
+
+        var buffer = new char[512];
+        var length = GetWindowText(window, buffer, buffer.Length);
+        return new string(buffer, 0, Math.Max(0, length));
+    }
+
     /// <inheritdoc />
     /// <remarks>
     /// First visible top-level window whose title contains the fragment, our own windows

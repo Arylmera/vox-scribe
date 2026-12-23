@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Loader;
 using VoxScribe.Abstractions;
+using VoxScribe.Core;
 
 namespace VoxScribe.App;
 
@@ -134,7 +135,10 @@ internal static class PlatformFactory
         "IL2075:DynamicallyAccessedMembers",
         Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
     public static void UpdateHotkeyChord(IHotkeySource hotkey, int[] virtualKeys) =>
-        hotkey.GetType().GetProperty("Keys")?.SetValue(hotkey, virtualKeys);
+        Hook(hotkey).GetType().GetProperty("Keys")?.SetValue(Hook(hotkey), virtualKeys);
+
+    /// <summary>The platform hook itself, under any double-tap wrapper.</summary>
+    private static IHotkeySource Hook(IHotkeySource hotkey) => hotkey is DoubleTapHotkey wrapper ? wrapper.Inner : hotkey;
 
     /// <summary>
     /// Names the keys that suppress <paramref name="hotkey"/> while held, so a longer chord
@@ -147,8 +151,9 @@ internal static class PlatformFactory
         Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
     public static bool UpdateHotkeyBlockers(IHotkeySource hotkey, int[] virtualKeys)
     {
-        var property = hotkey.GetType().GetProperty("Blockers");
-        property?.SetValue(hotkey, virtualKeys);
+        var hook = Hook(hotkey);
+        var property = hook.GetType().GetProperty("Blockers");
+        property?.SetValue(hook, virtualKeys);
         return property is not null;
     }
 
@@ -256,6 +261,39 @@ internal static class PlatformFactory
     /// <summary>Creates the UI Automation focus anchor, or null off Windows.</summary>
     public static IFocusAnchor? CreateFocusAnchor() =>
         Create<IFocusAnchor>("UiAutomationFocusAnchor", []);
+
+    /// <summary>The audio file decoder, or null without a platform layer.</summary>
+    public static IAudioFileReader? CreateAudioFileReader() =>
+        Create<IAudioFileReader>("MediaFoundationFileReader", []);
+
+    /// <summary>Whether Windows allows decorative animation.</summary>
+    public static bool AnimationsEnabled() => SystemPreference("AnimationsEnabled");
+
+    /// <summary>Whether Windows allows see-through surfaces.</summary>
+    public static bool TransparencyEnabled() => SystemPreference("TransparencyEnabled");
+
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:DynamicallyAccessedMembers",
+        Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:RequiresUnreferencedCode",
+        Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
+    private static bool SystemPreference(string name) =>
+        Load()?.GetType($"{Namespace}.SystemPreferences")?.GetMethod(name)?.Invoke(null, null) as bool? ?? true;
+
+    /// <summary>The focused window's title, or null without a platform layer.</summary>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:DynamicallyAccessedMembers",
+        Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:RequiresUnreferencedCode",
+        Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
+    public static string? ForegroundTitle() =>
+        Load()?.GetType($"{Namespace}.UiAutomationFocusAnchor")?.GetMethod("ForegroundTitle")?.Invoke(null, null) as string;
 
     [UnconditionalSuppressMessage(
         "Trimming",

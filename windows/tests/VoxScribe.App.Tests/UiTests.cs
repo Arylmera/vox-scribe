@@ -230,9 +230,9 @@ public sealed class DesignSystemTests
     }
 
     [AvaloniaFact]
-    public void Five_themes_in_order_each_with_a_green_variant()
+    public void Six_themes_in_order_each_with_a_green_variant()
     {
-        Themes.All.Select(t => t.Id).ShouldBe(["paper", "orb", "tide", "mono", "fluent"]);
+        Themes.All.Select(t => t.Id).ShouldBe(["paper", "orb", "tide", "mono", "fluent", "glass"]);
         var greens = new Dictionary<string, string>
         {
             ["paper"] = "moss",
@@ -240,6 +240,7 @@ public sealed class DesignSystemTests
             ["tide"] = "fern",
             ["mono"] = "phosphor",
             ["fluent"] = "forest",
+            ["glass"] = "jade",
         };
         foreach (var theme in Themes.All) theme.Variants.Select(v => v.Id).ShouldContain(greens[theme.Id]);
     }

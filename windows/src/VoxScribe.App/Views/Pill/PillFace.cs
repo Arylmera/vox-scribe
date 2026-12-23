@@ -58,7 +58,7 @@ internal abstract class PillFace : Border
         Margin = new Thickness(0, 0, 0, Tokens.Space.Wide);
         Focusable = false;
         IsHitTestVisible = false;
-        Transitions = new Transitions
+        Transitions = MotionPreference.Reduced ? null : new Transitions
         {
             new DoubleTransition { Property = WidthProperty, Duration = Tokens.Motion.PillExpand },
         };
@@ -77,6 +77,7 @@ internal abstract class PillFace : Border
         PillKind.Orb => new OrbPill(),
         PillKind.Tide => new TidePill(),
         PillKind.Mono => new MonoPill(),
+        PillKind.Glass => new GlassPill(),
         _ => new FluentPill(),
     };
 

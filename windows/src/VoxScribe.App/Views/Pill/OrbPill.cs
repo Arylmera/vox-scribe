@@ -58,7 +58,7 @@ internal sealed class OrbPill : PillFace
             Padding = new Thickness(Tokens.Space.Roomy, Tokens.Space.Snug),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new StackPanel { Spacing = Tokens.Space.Hair, Children = { _capsuleMeta, _capsuleTextHost } },
-            Transitions = new Transitions
+            Transitions = MotionPreference.Reduced ? null : new Transitions
             {
                 new DoubleTransition { Property = WidthProperty, Duration = Tokens.Motion.PillExpand },
             },
@@ -197,9 +197,9 @@ internal sealed class OrbGlyph : Control
     {
         var target = working ? WorkingDiameter : MinDiameter + (DiameterRange * level);
         _diameter += (target - _diameter) * Smoothing;
-        _speaking = !working && level > SpeakingLevel;
+        _speaking = !working && level > SpeakingLevel && !MotionPreference.Reduced;
         _working = working;
-        if (working) _spin = (_spin + SpinStep) % 360;
+        if (working && !MotionPreference.Reduced) _spin = (_spin + SpinStep) % 360;
         InvalidateVisual();
     }
 

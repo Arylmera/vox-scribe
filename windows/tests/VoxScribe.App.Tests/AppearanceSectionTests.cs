@@ -27,14 +27,14 @@ public sealed class AppearanceSectionTests
     private static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     [AvaloniaFact]
-    public void Five_theme_cards_in_order()
+    public void Six_theme_cards_in_order()
     {
         var section = AppearanceSection.Build(Settings(), _ => { }, engine: null);
 
         section.GetLogicalDescendants().OfType<Button>()
             .Select(b => AutomationProperties.GetName(b))
             .Where(n => n?.StartsWith("Theme: ", StringComparison.Ordinal) == true)
-            .ShouldBe(["Theme: Paper", "Theme: Orb", "Theme: Tide", "Theme: Mono", "Theme: Fluent"]);
+            .ShouldBe(["Theme: Paper", "Theme: Orb", "Theme: Tide", "Theme: Mono", "Theme: Fluent", "Theme: Glass"]);
     }
 
     [AvaloniaFact]

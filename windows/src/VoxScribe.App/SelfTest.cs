@@ -118,6 +118,8 @@ public static class SelfTest
 
         failures += Check("audio capture constructs", PlatformFactory.CreateAudioCapture() is not null);
         failures += Check("text injector constructs", PlatformFactory.CreateTextInjector() is not null);
+        failures += Check("window title reads", PlatformFactory.ForegroundTitle() is not null);
+        failures += CheckAudioFile();
         failures += Check("text injector sends keys", PlatformFactory.CreateTextInjector() is IKeySender);
 
         failures += CheckHook();
@@ -135,6 +137,22 @@ public static class SelfTest
         foreach (var (id, name) in devices) Console.WriteLine($"    mic: {name} ({id})");
 
         return failures;
+    }
+
+    /// <summary>Media Foundation is found at run time, so only a real decode proves the import button.</summary>
+    private static int CheckAudioFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"vox-selftest-{Guid.NewGuid():N}.wav");
+        try
+        {
+            File.WriteAllBytes(path, WavFile.Encode(new float[AudioChunk.SampleRate]));
+            var read = PlatformFactory.CreateAudioFileReader()?.Read(path, TimeSpan.FromMinutes(1));
+            return Check("audio file decodes", read is { Length: > AudioChunk.SampleRate * 9 / 10 and < AudioChunk.SampleRate * 11 / 10 });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     /// <summary>

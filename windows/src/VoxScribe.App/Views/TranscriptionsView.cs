@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
@@ -7,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VoxScribe.App.Controls;
@@ -28,6 +30,7 @@ public sealed class TranscriptionsView : UserControl
     private readonly TranscriptStore _store;
     private readonly TextBox _search;
     private readonly FailedDictations? _failed;
+    private readonly DictionaryFile? _dictionary;
     private readonly TimeProvider _clock;
     private readonly ItemsControl _list;
     private readonly ContentControl _empty = new();
@@ -47,11 +50,13 @@ public sealed class TranscriptionsView : UserControl
     /// <summary>
     /// Builds the view over <paramref name="store"/> and the dictations still waiting for a retry.
     /// </summary>
-    public TranscriptionsView(TranscriptStore store, FailedDictations? failed = null, TimeProvider? clock = null)
+    public TranscriptionsView(TranscriptStore store, FailedDictations? failed = null, TimeProvider? clock = null,
+        DictionaryFile? dictionary = null, Func<string, Task<string?>>? import = null)
     {
         _clock = clock ?? TimeProvider.System;
         _store = store;
         _failed = failed;
+        _dictionary = dictionary;
 
         _search = Panels.SearchBox("Search transcriptions");
         _search.TextChanged += (_, _) => Refresh();
@@ -82,7 +87,7 @@ public sealed class TranscriptionsView : UserControl
 
         Content = Panels.ListShell(
             new StackPanel { Children = { Panels.SearchRow(_search), _failedRow } },
-            Panels.Footer(_count, clear),
+            Panels.Footer(_count, import is null ? clear : Panels.Row(Tokens.Space.Tight, ImportButton(import), clear)),
             new Panel { Children = { _list, _empty } });
 
         Refresh();
@@ -211,6 +216,39 @@ public sealed class TranscriptionsView : UserControl
         return (step > 0 ? targets[0] : targets[^1]).Focus(NavigationMethod.Tab);
     }
 
+    private Button ImportButton(Func<string, Task<string?>> import)
+    {
+        const string label = "IMPORT AUDIO";
+        var button = Panels.DeckButton(label);
+        button.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+            var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Transcribe an audio file",
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Audio and video")
+                    {
+                        Patterns = ["*.wav", "*.mp3", "*.m4a", "*.aac", "*.wma", "*.flac", "*.mp4"],
+                    },
+                ],
+            }).ConfigureAwait(true);
+            if (picked is not [var file] || file.TryGetLocalPath() is not { } path) return;
+
+            button.IsEnabled = false;
+            button.Content = "TRANSCRIBING…";
+            var problem = await import(path).ConfigureAwait(true);
+            button.IsEnabled = true;
+            button.Content = problem ?? label;
+            if (problem is null) return;
+
+            await Task.Delay(Tokens.Motion.ConfirmHold).ConfigureAwait(true);
+            button.Content = label;
+        };
+        return button;
+    }
+
     private async Task RetryAsync()
     {
         if (_failed is null || _retrying) return;
@@ -252,6 +290,25 @@ public sealed class TranscriptionsView : UserControl
         var delete = Panels.DeckButton("DELETE");
         delete.Click += (_, _) => _store.Remove(record.Id);
         var actions = Panels.Row(Tokens.Space.Tight, copy, delete);
+
+        // A screen reader otherwise says "COPY, DELETE, COPY, DELETE" with no way to tell rows apart.
+        var when = record.At.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
+        AutomationProperties.SetName(copy, $"Copy dictation of {when}");
+        AutomationProperties.SetName(delete, $"Delete dictation of {when}");
+
+        if (_dictionary is { } dictionary)
+        {
+            var fix = Panels.DeckButton("FIX");
+            AutomationProperties.SetName(fix, $"Fix dictation of {when}");
+            fix.Click += (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(this) is not Window owner) return;
+                var editor = new FixWindow(record, dictionary);
+                editor.Saved += (_, saved) => _store.Update(saved);
+                _ = editor.ShowDialog(owner);
+            };
+            actions.Children.Insert(1, fix);
+        }
 
         var text = new TextBlock
         {

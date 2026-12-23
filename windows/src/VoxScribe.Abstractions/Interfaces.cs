@@ -184,3 +184,17 @@ public interface IAudioPlayer
     /// <param name="cancellationToken">Stops playback immediately; the task then completes.</param>
     Task PlayAsync(byte[] wav, CancellationToken cancellationToken);
 }
+
+/// <summary>A hook that can also tell when a key outside its own shortcut goes down.</summary>
+public interface IKeyActivity
+{
+    /// <summary>Raised for every key that is not part of the shortcut.</summary>
+    event EventHandler? OtherKeyDown;
+}
+
+/// <summary>Decodes an audio file from disk.</summary>
+public interface IAudioFileReader
+{
+    /// <summary>The file as 16 kHz mono, or null when it cannot be decoded or is longer than the limit.</summary>
+    float[]? Read(string path, TimeSpan limit);
+}

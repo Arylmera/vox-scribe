@@ -42,6 +42,7 @@ internal abstract class ChibiFace : PillFace
     private const double ShadeMid = 0.55;
     private const double Highlight = 0.28;
     private const double Shadow = 0.22;
+    private const double HopLanded = 60;
     private const double GroundX = 60;
     private const double GroundY = 134;
     private const double GroundRx = 30;
@@ -167,7 +168,9 @@ internal abstract class ChibiFace : PillFace
 
         _dot.IsVisible = state.Phase == PillPhase.Recording;
         Speak(state);
-        Animate(now.TotalSeconds, (now - _poseStart).TotalSeconds, state.Phase == PillPhase.Recording ? state.Level : 0);
+        // Held at time zero, every loop is at its resting frame, and the "done" hop has landed.
+        var still = MotionPreference.Reduced;
+        Animate(still ? 0 : now.TotalSeconds, still ? HopLanded : (now - _poseStart).TotalSeconds, state.Phase == PillPhase.Recording ? state.Level : 0);
     }
 
     /// <summary>Whether this character's colours are lit in relief. Pixel art opts out.</summary>
