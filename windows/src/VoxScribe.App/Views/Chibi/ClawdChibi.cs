@@ -19,12 +19,11 @@ internal sealed class ClawdChibi(Color accent) : ChibiFace(accent)
     internal const uint Body = 0xD97757;
 
     private const uint Eye = 0x1A1A1A;
-    private const uint Caption = 0x8A909C;
     private const double Unit = 6;
     private const double OriginX = 12;
-    private const double OriginY = 50;
-    private const double SpinnerSize = 18;
-    private const double CaptionSize = 9;
+    private const double OriginY = 86;
+    private const double SpinnerSize = 30;
+    private const double CaptionSize = 14;
 
     /// <inheritdoc />
     protected override bool Shaded => false;
@@ -59,7 +58,14 @@ internal sealed class ClawdChibi(Color accent) : ChibiFace(accent)
                 Pixel(s, 4, 2, 2, 1, eye);
                 Pixel(s, 10, 2, 2, 1, eye);
                 break;
-            case ChibiPose.Think or ChibiPose.Worried:
+            case ChibiPose.Worried:
+                // Eyes low, and each inner corner lifted by a pixel.
+                Pixel(s, 4, 3, 1, 2, eye);
+                Pixel(s, 5, 2, 1, 1, eye);
+                Pixel(s, 11, 3, 1, 2, eye);
+                Pixel(s, 10, 2, 1, 1, eye);
+                break;
+            case ChibiPose.Think:
                 Pixel(s, 5, 1, 1, 2, eye);
                 Pixel(s, 11, 1, 1, 2, eye);
                 break;
@@ -79,8 +85,8 @@ internal sealed class ClawdChibi(Color accent) : ChibiFace(accent)
         // Claude Code's own spinner while thinking.
         if (pose == ChibiPose.Think)
         {
-            s.Move(s.Text("✻", 50, 20, 20, SpinnerSize, body), ChibiMove.Spin);
-            s.Text("Thinking…", 30, 42, 60, CaptionSize, Rgb(Caption));
+            s.Move(s.Text("✻", 40, 26, 40, SpinnerSize, body), ChibiMove.Spin);
+            s.Text("Thinking…", 15, 62, 90, CaptionSize, body);
         }
     }
 

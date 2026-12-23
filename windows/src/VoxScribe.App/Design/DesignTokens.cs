@@ -355,10 +355,10 @@ public static class Tokens
         public const double RowIconStroke = 1.7;
 
         /// <summary>The orb mark at the head of Orb's rail.</summary>
-        public const double OrbMarkSize = 34;
+        public const double OrbMarkSize = 28;
 
         /// <summary>The orb in Orb's Home header card.</summary>
-        public const double HeroOrbSize = 132;
+        public const double HeroOrbSize = 88;
 
         /// <summary>Space reserved right of the title strip for the system caption buttons.</summary>
         public const double CaptionButtonsReserve = 140;

@@ -17,7 +17,7 @@ internal sealed class OrbPill : PillFace
 {
     private const double DotSize = 9;
     private const double DotGap = 4;
-    private const double CompactWidth = 240;
+    private const double CompactWidth = 264;
     private const double CapsuleWidth = 270;
     private const double CapsuleRadius = 16;
     private const double MetaSize = 10;
@@ -29,6 +29,7 @@ internal sealed class OrbPill : PillFace
     private readonly OrbGlyph _orb = new();
     private readonly Ellipse _dot = Dot(DotSize);
     private readonly TextBlock _label;
+    private readonly Border _labelChip;
     private readonly TextBlock _capsuleMeta;
     private readonly TextBlock _capsuleText;
     private readonly TailClip _capsuleTextHost;
@@ -41,6 +42,16 @@ internal sealed class OrbPill : PillFace
         Background = null; // No body: the orb is the pill.
 
         _label = Text(Tokens.Fonts.Mono, LabelSize, Tokens.Brushes.InkSecondary);
+        _labelChip = new Border
+        {
+            Background = new SolidColorBrush(Tokens.Colors.PillFill),
+            BorderBrush = new SolidColorBrush(Tokens.Colors.PillEdge),
+            BorderThickness = new Thickness(Tokens.Border.Hairline),
+            CornerRadius = new CornerRadius(CapsuleRadius),
+            Padding = new Thickness(Tokens.Space.Snug, Tokens.Space.Tight),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _label,
+        };
         _capsuleMeta = Text(Tokens.Fonts.Mono, MetaSize, Tokens.Brushes.InkSecondary);
         _capsuleMeta.LetterSpacing = Tokens.Fonts.SilkscreenTracking;
         _capsuleText = Text(Tokens.Fonts.Grotesque, TextSize, Tokens.Brushes.Ink);
@@ -76,7 +87,7 @@ internal sealed class OrbPill : PillFace
         {
             Orientation = Orientation.Horizontal,
             Spacing = Tokens.Space.Base,
-            Children = { stage, _label, _capsule },
+            Children = { stage, _labelChip, _capsule },
         };
     }
 
@@ -104,7 +115,7 @@ internal sealed class OrbPill : PillFace
             : ShortTimerLine(state, state.Mode);
         var open = HasPreview(state);
         _label.Text = meta;
-        _label.IsVisible = !open;
+        _labelChip.IsVisible = !open;
         _capsuleMeta.Text = meta;
         if (open) ShowPreview(_capsuleTextHost, _capsuleText, state, PreviewChars);
         _capsule.IsVisible = open;

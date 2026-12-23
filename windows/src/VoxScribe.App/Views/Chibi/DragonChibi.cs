@@ -30,8 +30,9 @@ internal sealed class DragonChibi(Color accent) : ChibiFace(accent)
         var dark = Rgb(DarkScale);
 
         s.Path("M78 120 q26 4 30 -12 l4 -6 -10 2", null, scale, 8);
-        var leftWing = s.Path("M38 96 q-24 -10 -26 -32 q12 6 18 4 q-2 10 14 18z", Accent);
-        var rightWing = s.Path("M82 96 q24 -10 26 -32 q-12 6 -18 4 q2 10 -14 18z", Accent);
+        var droop = pose == ChibiPose.Worried;
+        var leftWing = s.Path(droop ? "M38 94 q-22 4 -28 30 q12 -6 16 -2 q2 -8 16 -14z" : "M38 96 q-24 -10 -26 -32 q12 6 18 4 q-2 10 14 18z", Accent);
+        var rightWing = s.Path(droop ? "M82 94 q22 4 28 30 q-12 -6 -16 -2 q-2 -8 -16 -14z" : "M82 96 q24 -10 26 -32 q-12 6 -18 4 q2 10 -14 18z", Accent);
         if (pose == ChibiPose.Listen)
         {
             s.Move(leftWing, ChibiMove.Flap, origin: new Point(38, 96));
@@ -70,8 +71,16 @@ internal sealed class DragonChibi(Color accent) : ChibiFace(accent)
 
         if (pose == ChibiPose.Think)
         {
-            s.Move(s.Circle(86, 74, 4, Rgb(Smoke)), ChibiMove.Rise, 0);
-            s.Move(s.Circle(90, 70, 3, Rgb(Smoke)), ChibiMove.Rise, 1);
+            s.Path("M70 79 q10 -2 14 -8", null, Rgb(Smoke), 3);
+            s.Move(s.Circle(88, 66, 6, Rgb(Smoke)), ChibiMove.Rise, 0);
+            s.Move(s.Circle(97, 56, 8, Rgb(Smoke)), ChibiMove.Rise, 1);
+            s.Move(s.Circle(90, 46, 5, Rgb(Smoke)), ChibiMove.Rise, 2);
+        }
+
+        if (pose == ChibiPose.Worried)
+        {
+            WorriedBrows(s, 50, 72, 55, ink);
+            WorriedMouth(s, 62, 86, ink, 1.8);
         }
 
         if (pose == ChibiPose.Done)

@@ -52,6 +52,16 @@ public sealed class HomePageTests
     }
 
     [AvaloniaFact]
+    public void The_recent_heading_stays_put_while_the_rows_scroll()
+    {
+        var window = Host(new HomePage(Store(7), null, _ => { }, _ => Task.CompletedTask));
+
+        var scrolled = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.GetVisualDescendants().OfType<Button>().Any());
+        scrolled.GetVisualDescendants().OfType<TextBlock>().ShouldNotContain(t => t.Text == "Recent");
+        Named(window, "Copy").ShouldAllBe(b => scrolled.IsVisualAncestorOf(b));
+    }
+
+    [AvaloniaFact]
     public void Words_this_week_are_counted_from_history()
     {
         var window = Host(new HomePage(Store(7), null, _ => { }, _ => Task.CompletedTask));

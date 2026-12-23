@@ -14,7 +14,7 @@ internal sealed class ServoSkullChibi(Color accent) : ChibiFace(accent)
     private const uint Shade = 0xB9AE93;
     private const uint Socket = 0x2A2522;
     private const uint LensWell = 0x1E2A2A;
-    private const uint Cable = 0x4A4F5A;
+    private const uint Cable = 0x8D96A8;
     private const uint Jaw = 0x7A8090;
     private const uint Parchment = 0xEFE3C2;
     private const uint ParchmentInk = 0x8B7A55;
@@ -74,6 +74,7 @@ internal sealed class ServoSkullChibi(Color accent) : ChibiFace(accent)
                 break;
         }
 
+        if (pose == ChibiPose.Worried) s.Path("M39 49 L54 44 M84 43 L68 41", null, Rgb(Socket), 2.6);
         s.Path("M82 50 l10 -6", null, Rgb(Brass), 3);
         s.Path("M38 40 q-10 -10 -4 -18", null, Rgb(Cable), 2);
         var tip = s.Circle(34, 22, 2.5, Accent);

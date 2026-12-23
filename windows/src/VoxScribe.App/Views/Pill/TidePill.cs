@@ -183,6 +183,7 @@ internal sealed class LiquidWave : Control
                 ctx.LineTo(new Point(x, mid + (amplitude * envelope * Math.Sin((x * frequency) + phase))));
             }
 
+            ctx.LineTo(new Point(width, mid));
             if (closed)
             {
                 ctx.LineTo(new Point(width, height));

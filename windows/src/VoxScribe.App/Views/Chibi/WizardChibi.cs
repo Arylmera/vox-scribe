@@ -48,6 +48,14 @@ internal sealed class WizardChibi(Color accent) : ChibiFace(accent)
 
         s.Path("M30 128 q4 -34 30 -34 q26 0 30 34z", Accent);
         s.Rect(102, 74, 4, 58, 2, Rgb(Staff));
+
+        // A sleeve reaches the staff; the other rests, or holds the book.
+        s.Path("M80 106 q12 6 20 -3", null, new SolidColorBrush(AccentColor), 10);
+        s.Path("M80 111 q12 6 21 -4", null, Rgb(Brim), 1.6).Opacity = BrimShade;
+        s.Circle(103, 101, 5, Rgb(Skin));
+        s.Path("M40 104 q-8 8 -4 16", null, new SolidColorBrush(AccentColor), 10);
+        s.Path("M44 106 q-6 7 -3 14", null, Rgb(Brim), 1.6).Opacity = BrimShade;
+        s.Circle(37, 122, 4.5, Rgb(Skin));
         if (pose == ChibiPose.Listen)
         {
             var halo = s.Circle(104, 70, 11, Rgb(Crystal));
@@ -81,6 +89,7 @@ internal sealed class WizardChibi(Color accent) : ChibiFace(accent)
                 s.Circle(71, 68, 5, ink);
                 s.Circle(52, 66, 1.8, Rgb(Glint));
                 s.Circle(72, 66, 1.8, Rgb(Glint));
+                if (pose == ChibiPose.Worried) { s.Path("M44 63 L54 60 M78 63 L68 60", null, Rgb(Beard), 3); WorriedMouth(s, 60, 84, Rgb(Mouth)); }
                 break;
         }
 

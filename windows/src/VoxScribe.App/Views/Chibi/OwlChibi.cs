@@ -60,6 +60,8 @@ internal sealed class OwlChibi(Color accent) : ChibiFace(accent)
                 break;
         }
 
+        if (pose == ChibiPose.Worried) WorriedBrows(s, 47, 73, 51, ink, 3.2);
+
         foreach (var cx in new[] { 48.0, 72.0 })
         {
             var rim = s.Circle(cx, 66, 13, null);
@@ -73,8 +75,18 @@ internal sealed class OwlChibi(Color accent) : ChibiFace(accent)
         if (listen) s.Move(beak, ChibiMove.Talk, origin: new Point(60, 78));
         s.End();
 
-        s.Path("M90 92 q14 -2 18 -22 q-12 6 -16 16z", Rgb(Quill));
-        s.Path("M90 94 l16 -22", null, Rgb(Tuft), 1.5);
+        var writing = pose == ChibiPose.Think;
+        if (writing)
+        {
+            s.Path("M66 104 l34 -5 4 25 -34 5z", Rgb(Quill), Rgb(BellyLine), 1);
+            s.Path("M71 110 l22 -3 M72 115 l24 -3.5 M73 120 l14 -2", null, Rgb(Feather), 1.6);
+        }
+
+        var quill = s.Begin();
+        s.Path(writing ? "M90 114 q14 -4 20 -26 q-13 8 -18 18z" : "M90 92 q14 -2 18 -22 q-12 6 -16 16z", writing ? Accent : Rgb(Quill));
+        s.Path(writing ? "M88 117 l20 -27" : "M90 94 l16 -22", null, Rgb(Tuft), 1.5);
+        s.End();
+        if (writing) s.Move(quill, ChibiMove.Wag, origin: new Point(88, 117));
         s.Path("M48 126 l-3 6 M52 126 v6 M68 126 v6 M72 126 l3 6", null, Rgb(Beak), 3);
     }
 }

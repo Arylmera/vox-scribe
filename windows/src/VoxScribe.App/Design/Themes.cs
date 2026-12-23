@@ -18,7 +18,7 @@ internal static class Themes
     public const string DefaultId = "paper";
 
     private const byte TintAlphaLight = 0x1A;
-    private const byte TintAlphaDark = 0x1F;
+    private const byte TintAlphaDark = 0x3A;
     private const uint PositiveLight = 0x107C10;
     private const uint PositiveDark = 0x6CCB5F;
     private const uint CautionLight = 0x8A5200;
@@ -148,7 +148,8 @@ internal static class Themes
         (byte)(c.G + ((255 - c.G) * ratio)),
         (byte)(c.B + ((255 - c.B) * ratio)));
 
-    private static Color Darken(Color c, double ratio) => Color.FromRgb(
+    /// <summary>The colour, <paramref name="ratio"/> of the way to black.</summary>
+    internal static Color Darken(Color c, double ratio) => Color.FromRgb(
         (byte)(c.R * (1 - ratio)),
         (byte)(c.G * (1 - ratio)),
         (byte)(c.B * (1 - ratio)));

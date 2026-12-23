@@ -183,8 +183,8 @@ internal static class ThemeCatalog
         Description = "Native Windows 11",
         Light = new(0xEEF0F3, 0xF9F9F9, 0xFFFFFF, 0xE5E5E5, 0xEAEAEA, 0x1B1B1B, 0x5F5F5F, 0xFFFFFF,
             PillFill: 0xFFF9F9F9, PillEdge: 0x0F000000, PillRule: 0xFFE5E5E5),
-        Dark = new(0x1F2125, 0x272727, 0x2D2D2D, 0x1C1C1C, 0x2D2D2D, 0xFFFFFF, 0xC5C5C5, 0x000000,
-            PillFill: 0xFF2C2C2C, PillEdge: 0x14FFFFFF, PillRule: 0xFF1C1C1C),
+        Dark = new(0x1F2125, 0x272727, 0x2D2D2D, 0x3D3D3D, 0x323232, 0xFFFFFF, 0xC5C5C5, 0x000000,
+            PillFill: 0xFF2C2C2C, PillEdge: 0x24FFFFFF, PillRule: 0xFF3D3D3D),
         Variants =
         [
             new("system", "Windows blue", 0x005FB8, 0x60CDFF),

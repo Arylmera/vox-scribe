@@ -79,7 +79,14 @@ internal sealed class HomePage : UserControl
         var page = new DockPanel();
         page.Children.Add(Panels.Docked(BuildFooter(data), Dock.Bottom));
         page.Children.Add(Panels.Docked(top, Dock.Top));
-        page.Children.Add(new ScrollViewer { Content = BuildRecent(records) });
+
+        // The heading stays put; only the rows scroll, with a gutter for the bar.
+        var (heading, rows) = BuildRecent(records);
+        heading.Margin = new Thickness(0, Tokens.Space.Roomy, 0, Tokens.Space.Snug);
+        rows.Margin = new Thickness(0, 0, Themes.Active.List == ListStyle.Card ? 0 : Tokens.Space.Base, 0);
+        rows.VerticalAlignment = VerticalAlignment.Top;
+        page.Children.Add(Panels.Docked(heading, Dock.Top));
+        page.Children.Add(new ScrollViewer { Content = rows });
         Content = page;
     }
 
@@ -96,24 +103,25 @@ internal sealed class HomePage : UserControl
             TextWrapping = TextWrapping.Wrap,
         };
 
-        var status = Panels.Row(
-            Tokens.Space.Snug,
-            new Ellipse
-            {
-                Width = Tokens.Material.LampBullet,
-                Height = Tokens.Material.LampBullet,
-                Fill = Tokens.Brushes.Ink,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
-            new TextBlock
-            {
-                Text = StatusLine(data),
-                FontFamily = Tokens.Fonts.Grotesque,
-                FontSize = Tokens.Fonts.Body,
-                Foreground = Tokens.Brushes.InkSecondary,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
+        var bullet = new Ellipse
+        {
+            Margin = new Thickness(0, 0, Tokens.Space.Snug, 0),
+            Width = Tokens.Material.LampBullet,
+            Height = Tokens.Material.LampBullet,
+            Fill = Tokens.Brushes.Ink,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var status = new DockPanel();
+        status.Children.Add(Panels.Docked(bullet, Dock.Left));
+        status.Children.Add(new TextBlock
+        {
+            Text = StatusLine(data),
+            FontFamily = Tokens.Fonts.Grotesque,
+            FontSize = Tokens.Fonts.Body,
+            Foreground = Tokens.Brushes.InkSecondary,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
 
         var text = new StackPanel { Spacing = Tokens.Space.Base, Children = { headline, status } };
         if (!theme.HeaderCard) return text;
@@ -208,7 +216,9 @@ internal sealed class HomePage : UserControl
 
         var cell = new Border
         {
-            Padding = new Thickness(Tokens.Space.Roomy),
+            Padding = theme.Stats == StatStyle.Cards || !first
+                ? new Thickness(Tokens.Space.Roomy)
+                : new Thickness(hero ? Tokens.Space.Roomy : 0, Tokens.Space.Roomy, Tokens.Space.Roomy, Tokens.Space.Roomy),
             Child = new StackPanel
             {
                 Spacing = Tokens.Space.Snug,
@@ -256,7 +266,7 @@ internal sealed class HomePage : UserControl
         Foreground = Tokens.Brushes.InkSecondary,
     };
 
-    private StackPanel BuildRecent(IReadOnlyList<TranscriptRecord> records)
+    private (Control Heading, Control Rows) BuildRecent(IReadOnlyList<TranscriptRecord> records)
     {
         var theme = Themes.Active;
         var title = new TextBlock
@@ -292,12 +302,7 @@ internal sealed class HomePage : UserControl
             }
             : list;
 
-        return new StackPanel
-        {
-            Spacing = Tokens.Space.Snug,
-            Margin = new Thickness(0, Tokens.Space.Wide, 0, Tokens.Space.Base),
-            Children = { Panels.SplitRow(title, seeAll), body },
-        };
+        return (Panels.SplitRow(title, seeAll), body);
     }
 
     private Control BuildRow(TranscriptRecord record, int index)

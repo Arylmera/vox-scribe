@@ -40,6 +40,13 @@ internal sealed class MicChibi(Color accent) : ChibiFace(accent)
             {
                 s.Move(Glow(s.Rect(44 + (i % 2 * 2), slots[i], 32 - (i % 2 * 4), 3, 1.5, Accent)), ChibiMove.Pulse, i);
             }
+            else if (pose == ChibiPose.Think)
+            {
+                // The take is being mixed: one fader per slot.
+                s.Rect(44, slots[i], 32, 3, 1.5, dark);
+                double[] fader = [50, 64, 56, 68, 46];
+                s.Move(s.Rect(fader[i], slots[i] - 1.5, 7, 6, 2, Accent), ChibiMove.Pulse, i);
+            }
             else
             {
                 s.Rect(44, slots[i], 32, 3, 1.5, dark);
@@ -73,6 +80,7 @@ internal sealed class MicChibi(Color accent) : ChibiFace(accent)
                 s.Circle(52, ey, 3.5, dark);
                 s.Circle(68, ey, 3.5, dark);
                 if (pose == ChibiPose.Listen) s.Move(s.Ellipse(60, 90, 4, 3.5, dark), ChibiMove.Talk);
+                if (pose == ChibiPose.Worried) { s.Path("M46 74 L55 71 M74 74 L65 71", null, dark, 2); WorriedMouth(s, 60, 88, dark, 2); }
                 break;
         }
 

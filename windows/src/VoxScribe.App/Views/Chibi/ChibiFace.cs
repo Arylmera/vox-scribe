@@ -47,7 +47,7 @@ internal abstract class ChibiFace : PillFace
     private const double GroundY = 134;
     private const double GroundRx = 30;
     private const double GroundRy = 4.5;
-    private const double GroundOpacity = 0.28;
+    private const double GroundOpacity = 0.16;
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Ellipse _dot = Dot(DotSize);
@@ -228,6 +228,14 @@ internal abstract class ChibiFace : PillFace
     /// <summary>Two ^^ arcs centred on <paramref name="x1"/> and <paramref name="x2"/>.</summary>
     protected static void HappyEyes(Sketch s, double x1, double x2, double y, IBrush ink, double width = 3.5) =>
         s.Path(FormattableString.Invariant($"M{x1 - 6} {y} q6 -7 12 0 M{x2 - 6} {y} q6 -7 12 0"), null, ink, width);
+
+    /// <summary>Two brows, inner ends raised: the worried look, above eyes at <paramref name="y"/>.</summary>
+    protected static void WorriedBrows(Sketch s, double x1, double x2, double y, IBrush ink, double width = 2.4) =>
+        s.Path(FormattableString.Invariant($"M{x1 - 6} {y} L{x1 + 4} {y - 5} M{x2 + 6} {y} L{x2 - 4} {y - 5}"), null, ink, width);
+
+    /// <summary>A small wavering mouth.</summary>
+    protected static void WorriedMouth(Sketch s, double x, double y, IBrush ink, double width = 2.2) =>
+        s.Path(FormattableString.Invariant($"M{x - 6} {y + 2} q3 -4 6 0 q3 4 6 0"), null, ink, width);
 
     /// <summary>A soft glow around <paramref name="control"/>, the accent by default.</summary>
     protected T Glow<T>(T control, Color? colour = null)

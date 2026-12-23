@@ -10,7 +10,9 @@ internal sealed class NetrunnerChibi(Color accent) : ChibiFace(accent)
 {
     private const uint Hair = 0xE040FB;
     private const uint Hood = 0x2B2F45;
-    private const uint Shoe = 0x1A1C2A;
+    private const uint Shoe = 0x3A3F5C;
+    private const uint Rim = 0x7C86B8;
+    private const double RimWidth = 1.6;
     private const uint Skin = 0xF2C9A8;
     private const uint Visor = 0x0B1020;
     private const uint Lip = 0x5A2A3A;
@@ -25,11 +27,11 @@ internal sealed class NetrunnerChibi(Color accent) : ChibiFace(accent)
     {
         var listen = pose == ChibiPose.Listen;
 
-        s.Path("M30 100 q30 -10 60 0 v26 h-60z", Rgb(Hood));
+        s.Path("M30 100 q30 -10 60 0 v26 h-60z", Rgb(Hood), Rgb(Rim), RimWidth);
         s.Path("M40 100 l20 14 20 -14", null, Accent, 2);
         s.Rect(38, 122, 16, 10, 4, Rgb(Shoe));
         s.Rect(66, 122, 16, 10, 4, Rgb(Shoe));
-        s.Path("M24 66 q0 -40 36 -40 q36 0 36 40 q0 34 -36 34 q-36 0 -36 -34z", Rgb(Hood));
+        s.Path("M24 66 q0 -40 36 -40 q36 0 36 40 q0 34 -36 34 q-36 0 -36 -34z", Rgb(Hood), Rgb(Rim), RimWidth);
         s.Ellipse(60, 68, 28, 26, Rgb(Skin));
         s.Path("M32 54 l6 -22 8 14 6 -20 8 16 8 -18 6 18 8 -12 4 24 q-28 -10 -54 0z", Rgb(Hair));
 

@@ -232,6 +232,14 @@ public sealed class PillTests
     });
 
     [AvaloniaFact]
+    public void No_pill_still_asks_you_to_speak_once_the_text_is_typed() => EachTheme((theme, face) =>
+    {
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "RAW", string.Empty));
+        string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))
+            .ShouldNotContain("Speak now", customMessage: theme.Id);
+    });
+
+    [AvaloniaFact]
     public void Every_theme_wears_its_own_silhouette()
     {
         PillFace.Create(PillKind.Paper).ShouldBeOfType<PaperPill>();

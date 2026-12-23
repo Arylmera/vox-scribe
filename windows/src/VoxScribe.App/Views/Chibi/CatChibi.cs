@@ -36,8 +36,18 @@ internal sealed class CatChibi(Color accent) : ChibiFace(accent)
         s.Ellipse(72, 130, 8, 4, Rgb(Cream));
 
         var ears = s.Begin();
-        s.Path("M30 60 l2 -30 22 16z M90 60 l-2 -30 -22 16z", fur);
-        s.Path("M34 52 l2 -16 10 9z M86 52 l-2 -16 -10 9z", Rgb(EarPink));
+        if (pose == ChibiPose.Worried)
+        {
+            // Airplane ears.
+            s.Path("M34 66 l-18 -14 28 -4z M86 66 l18 -14 -28 -4z", fur);
+            s.Path("M34 60 l-10 -7 14 -2z M86 60 l10 -7 -14 -2z", Rgb(EarPink));
+        }
+        else
+        {
+            s.Path("M30 60 l2 -30 22 16z M90 60 l-2 -30 -22 16z", fur);
+            s.Path("M34 52 l2 -16 10 9z M86 52 l-2 -16 -10 9z", Rgb(EarPink));
+        }
+
         s.End();
         if (pose == ChibiPose.Listen) s.Move(ears, ChibiMove.Pulse);
 
@@ -71,6 +81,7 @@ internal sealed class CatChibi(Color accent) : ChibiFace(accent)
 
         s.Path("M57 77 h6 l-3 3z", Rgb(Nose));
         if (pose == ChibiPose.Listen) s.Move(s.Ellipse(60, 84, 4, 3.5, ink), ChibiMove.Talk);
+        else if (pose == ChibiPose.Worried) { WorriedMouth(s, 60, 82, ink); WorriedBrows(s, 48, 72, 57, ink); }
         else s.Path("M54 80 q3 4 6 0 q3 4 6 0", null, ink, 2.2);
 
         s.Path("M30 76 l12 2 M30 82 l12 0 M90 76 l-12 2 M90 82 l-12 0", null, ink, 1.2).Opacity = WhiskerOpacity;

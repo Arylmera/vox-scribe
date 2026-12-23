@@ -102,7 +102,7 @@ internal sealed class FluentPill : PillFace
             _line.TextTrimming = TextTrimming.None;
             _line.Text = working
                 ? state.Mode switch { "CLEAN" => "Polishing the transcript", "EDIT" => "Rewriting the selection", _ => "Transcribing…" }
-                : "Speak now — release to type";
+                : state.Phase == PillPhase.Latency ? "Text typed" : "Speak now — release to type";
             _line.Foreground = _muted;
         }
 

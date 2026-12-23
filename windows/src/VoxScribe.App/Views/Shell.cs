@@ -41,12 +41,15 @@ internal static class Shell
     /// <summary>Type again.</summary>
     public const string RetypeIcon = "M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3";
 
-    private const double OrbCoreX = 0.35;
+    private const double OrbCoreX = 0.36;
     private const double OrbCoreY = 0.3;
-    private const double OrbRadius = 0.65;
+    private const double OrbRadius = 0.8;
     private const double OrbSecondaryStop = 0.22;
     private const double OrbAccentStop = 0.58;
-    private const double OrbFadeStop = 0.74;
+    private const double OrbShadeStop = 1;
+    private const double OrbShade = 0.45;
+    private const double OrbGlowBlur = 26;
+    private const double OrbGlowOpacity = 0.45;
 
     /// <summary>The text, in capitals when the theme sets labels in capitals.</summary>
     public static string Caps(string text) => Themes.Active.Uppercase ? text.ToUpperInvariant() : text;
@@ -232,9 +235,18 @@ internal static class Shell
         if (core) brush.GradientStops.Add(new GradientStop(Tokens.Colors.Specular, 0));
         brush.GradientStops.Add(new GradientStop(Tokens.Colors.AccentSecondary, core ? OrbSecondaryStop : 0));
         brush.GradientStops.Add(new GradientStop(Tokens.Colors.Accent, OrbAccentStop));
-        brush.GradientStops.Add(new GradientStop(Colors.Transparent, OrbFadeStop));
+        brush.GradientStops.Add(new GradientStop(Themes.Darken(Tokens.Colors.Accent, OrbShade), OrbShadeStop));
 
-        return new Ellipse { Width = size, Height = size, Fill = brush, IsHitTestVisible = false };
+        var orb = new Ellipse { Width = size, Height = size, Fill = brush, IsHitTestVisible = false };
+        if (core)
+        {
+            orb.Effect = new DropShadowEffect
+            {
+                Color = Tokens.Colors.Accent, BlurRadius = OrbGlowBlur, OffsetX = 0, OffsetY = 0, Opacity = OrbGlowOpacity,
+            };
+        }
+
+        return orb;
     }
 
     private static string PageIcon(AppPage page) => page switch
