@@ -1036,12 +1036,18 @@ public sealed class DictationEngine : IAsyncDisposable
 
         Completed?.Invoke(this, result);
 
+        await DeliverAsync(text, isSnippet: snippet is not null).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends the finished text where this dictation goes, or only what is not typed yet.</summary>
+    private async Task DeliverAsync(string text, bool isSnippet)
+    {
         // In incremental mode every segment was typed as it landed, so there is nothing left
         // to type — injecting here would double the whole utterance.
-        if (InjectIncrementally || (snippet is not null && _cleanTyped > 0))
+        if (InjectIncrementally || (isSnippet && _cleanTyped > 0))
         {
             // The phrase itself was typed as it landed: take it back, then type its block.
-            if (snippet is null || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
+            if (!isSnippet || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
             _lastTyped = null;
 
             // What stood before the phrase, not a new reading: the app may not have deleted it yet.
@@ -1049,7 +1055,7 @@ public sealed class DictationEngine : IAsyncDisposable
             return;
         }
 
-        if (TypesCleanSentences && snippet is null)
+        if (TypesCleanSentences && !isSnippet)
         {
             await TypeCleanAsync(text).ConfigureAwait(false);
             return;
@@ -1069,7 +1075,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
         await RestoreAnchorAsync().ConfigureAwait(false);
 
-        await TypeFirstAsync(text, verbatim: snippet is not null).ConfigureAwait(false);
+        await TypeFirstAsync(text, verbatim: isSnippet).ConfigureAwait(false);
     }
 
     /// <summary>Hands over the whole recording, not only the lost phrase, so a retry reads it as one dictation.</summary>
