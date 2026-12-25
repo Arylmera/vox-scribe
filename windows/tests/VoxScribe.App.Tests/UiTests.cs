@@ -399,6 +399,35 @@ public sealed class SettingsPageTests : IDisposable
         }
     }
 
+    /// <summary>One key per slot, so a crossed or forgotten slot shows the wrong name.</summary>
+    [AvaloniaFact]
+    public void Every_shortcut_shows_its_own_chord_and_an_unbound_one_says_so()
+    {
+        var settings = new AppSettings(_path);
+        settings.Update(settings.Data with
+        {
+            PushToTalkKeys = [0x70],
+            CleanupPushToTalkKeys = [0x71],
+            UndoKeys = [0x72, 0x73],
+            CommandKeys = [0x74],
+            EditKeys = [],
+            OrcaKeys = [0x75],
+        });
+        var page = new SettingsPage(settings, null, SettingsTab.Shortcuts);
+        new Window { Content = page }.Show();
+
+        string? Shown(string label) => page.GetVisualDescendants().OfType<StackPanel>()
+            .Single(p => p.Children is [Silkscreen s, TransportKey] && s.Text == label)
+            .Children.OfType<TransportKey>().Single().Content as string;
+
+        Shown("RAW").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x70]));
+        Shown("CLEANUP").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x71]));
+        Shown("UNDO").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x72, 0x73]));
+        Shown("COMMAND").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x74]));
+        Shown("EDIT").ShouldBe("NOT BOUND");
+        Shown("ORCA").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x75]));
+    }
+
     [AvaloniaFact]
     public void The_section_area_scrolls()
     {
