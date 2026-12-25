@@ -189,7 +189,8 @@ public sealed record SettingsData
     /// <remarks>
     /// Off by default. Most phrases are cleaned while the user still speaks; the last one costs a
     /// LAN round trip between the key release and the text appearing. With
-    /// <see cref="IncrementalInjection"/> only settled sentences are typed, because typed text is never taken back.
+    /// <see cref="IncrementalInjection"/> a sentence is typed once it is settled, or a raw phrase once
+    /// it is repaired, because typed text is never taken back.
     /// </remarks>
     public string? CleanupEndpoint { get; init; }
 

@@ -5,7 +5,7 @@ namespace VoxScribe.Core;
 
 /// <summary>
 /// Turns what the recogniser heard into text, phrase by phrase. Shared by a live dictation and by
-/// a recording transcribed later, so a retry reads exactly as the dictation would have.
+/// a recording transcribed later, which gets no cleanup and no snippets.
 /// </summary>
 internal static class PhraseText
 {

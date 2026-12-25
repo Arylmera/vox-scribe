@@ -750,8 +750,8 @@ public sealed class DictationEngine : IAsyncDisposable
     }
 
     /// <summary>
-    /// Optional repair pass, run beside the recording on each phrase with the sentence before it,
-    /// and once more on the whole text for a list. Null leaves the transcript exactly as the engine produced it.
+    /// Optional repair pass, run beside the recording on each phrase with the sentence before it
+    /// (alone for a raw phrase typed as it lands), and once more on the whole text for a list. Null leaves the transcript exactly as the engine produced it.
     /// </summary>
     /// <remarks>
     /// A delegate rather than an interface: there is one implementation
