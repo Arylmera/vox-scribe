@@ -397,6 +397,7 @@ public sealed class DictationEngine : IAsyncDisposable
         var text = Journal.InjectedText;
         if (text.Length == 0) return false;
         var replaced = Journal.Replaced;
+        _lastTyped = null;
 
         if (!await BackspaceAsync(text, cancellationToken).ConfigureAwait(false)) return false;
         if (replaced is null) return true;
@@ -467,7 +468,10 @@ public sealed class DictationEngine : IAsyncDisposable
 
             var typed = Journal.InjectedText;
             if (typed.Length > 0)
+            {
                 await BackspaceAsync(typed, CancellationToken.None).ConfigureAwait(false);
+                _lastTyped = null;
+            }
 
             PartialText = string.Empty;
             ReportNotice("Cancelled");
@@ -529,6 +533,57 @@ public sealed class DictationEngine : IAsyncDisposable
     /// user is clicking at that moment.
     /// </summary>
     public bool AnchorFocus { get; set; }
+
+    /// <summary>Looks at the focused control before typing; null types blind.</summary>
+    public IInsertionPoint? InsertionPoint { get; set; }
+
+    /// <summary>
+    /// Whether a dictation continues the text in front of the caret: a space where one belongs,
+    /// no capital in mid-sentence. See <see cref="TextJoin"/>.
+    /// </summary>
+    public bool SmartJoin { get; set; }
+
+    /// <summary>
+    /// The window the last dictation was typed into, and its text. Stands in for the text before
+    /// the caret in apps that do not expose it, until something else may have moved the caret.
+    /// </summary>
+    // ponytail: a mouse click is not seen, so a click elsewhere in the same window can earn a
+    // stray space. A mouse hook would close it.
+    private volatile LastTyped? _lastTyped;
+
+    private sealed record LastTyped(long Window, string Text);
+
+    /// <summary>What the start of this utterance follows; read once, before its first characters.</summary>
+    private InsertionTarget? _target;
+
+    /// <summary>Tells the engine the user typed something, so the caret may no longer follow the last dictation.</summary>
+    public void KeyTyped() => _lastTyped = null;
+
+    /// <summary>Reads the target, then types <paramref name="text"/> as a continuation of what is there.</summary>
+    /// <param name="text">The dictation, or a snippet's block.</param>
+    /// <param name="verbatim">True for a stored block: it may gain a space, never lose a capital.</param>
+    private async Task TypeFirstAsync(string text, bool verbatim = false)
+    {
+        _target = InsertionPoint is { } point
+            ? await point.InspectAsync(CancellationToken.None).ConfigureAwait(false)
+            : null;
+        await TypeAsync(Joined(text, verbatim)).ConfigureAwait(false);
+    }
+
+    private string Joined(string text, bool verbatim)
+    {
+        if (!SmartJoin || _target is not { } target) return text;
+        var before = target.TextBefore ?? (_lastTyped is { } last && last.Window == target.Window ? last.Text : null);
+        return TextJoin.After(before, text, verbatim);
+    }
+
+    /// <summary>Types and journals. Journalled only when delivered: undo replays the journal as backspaces.</summary>
+    private async Task TypeAsync(string text)
+    {
+        if (!await _injector.InjectAsync(text, CancellationToken.None).ConfigureAwait(false)) return;
+        Journal.Record(text);
+        _lastTyped = _target is { } target ? new LastTyped(target.Window, text) : null;
+    }
 
     /// <summary>The block to type instead of a dictation that is exactly a snippet's phrase, or null.</summary>
     public Func<string, string?>? ExpandSnippet { get; set; }
@@ -856,7 +911,8 @@ public sealed class DictationEngine : IAsyncDisposable
         {
             // The phrase itself was typed as it landed: take it back, then type its block.
             if (snippet is null || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
-            if (await _injector.InjectAsync(text, CancellationToken.None).ConfigureAwait(false)) Journal.Record(text);
+            _lastTyped = null;
+            await TypeFirstAsync(text, verbatim: true).ConfigureAwait(false);
             return;
         }
 
@@ -874,8 +930,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
         await RestoreAnchorAsync().ConfigureAwait(false);
 
-        if (await _injector.InjectAsync(text, CancellationToken.None).ConfigureAwait(false))
-            Journal.Record(text);
+        await TypeFirstAsync(text, verbatim: snippet is not null).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -946,6 +1001,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
         if (await _injector.InjectAsync(edited, CancellationToken.None).ConfigureAwait(false))
             Journal.Record(edited, replaced: selection);
+        _lastTyped = null;
     }
 
     /// <summary>
@@ -1019,6 +1075,7 @@ public sealed class DictationEngine : IAsyncDisposable
         if (!await _injector.InjectAsync(text, CancellationToken.None).ConfigureAwait(false)) return;
 
         Journal.Record(text);
+        _lastTyped = null;
         await _injector.EnterAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -1122,14 +1179,11 @@ public sealed class DictationEngine : IAsyncDisposable
 
             if (InjectIncrementally)
             {
-                // Journalled only when delivered: undo replays the journal as backspaces,
-                // and a string that never landed must not cost the user its length.
-                if (await _injector
-                    .InjectAsync(separator + corrected, CancellationToken.None)
-                    .ConfigureAwait(false))
-                {
-                    Journal.Record(separator + corrected);
-                }
+                // Only the first phrase meets text that was already there.
+                if (separator.Length == 0 && Journal.InjectedText.Length == 0)
+                    await TypeFirstAsync(corrected).ConfigureAwait(false);
+                else
+                    await TypeAsync(separator + corrected).ConfigureAwait(false);
             }
 
             return new Segment(corrected, applied);

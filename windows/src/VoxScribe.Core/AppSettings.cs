@@ -107,6 +107,12 @@ public sealed record SettingsData
     /// </remarks>
     public bool AnchorFocus { get; set; } = true;
 
+    /// <summary>
+    /// Whether a dictation continues the text in front of the caret, with a space where one belongs.
+    /// The few characters read for it stay on this PC.
+    /// </summary>
+    public bool SmartJoin { get; set; } = true;
+
     /// <summary>Phrases that type a stored block when dictated alone.</summary>
     public IReadOnlyList<Snippet>? Snippets { get; init; }
 

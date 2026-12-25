@@ -92,6 +92,19 @@ public interface ITextInjector
     ValueTask<string?> CopySelectionAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>Where the next injected text will land.</summary>
+/// <param name="Window">Identity of the focused window; only ever compared.</param>
+/// <param name="TextBefore">The last few characters before the caret, or null when the app does not expose them.</param>
+/// <param name="Elevated">Whether Windows will refuse our keystrokes: the window has more rights than we do.</param>
+public sealed record InsertionTarget(long Window, string? TextBefore, bool Elevated);
+
+/// <summary>Looks at the focused control just before text is typed into it.</summary>
+public interface IInsertionPoint
+{
+    /// <summary>Describes the focused control, or null when it could not be read in time.</summary>
+    ValueTask<InsertionTarget?> InspectAsync(CancellationToken cancellationToken);
+}
+
 /// <summary>Presses or releases one key system-wide.</summary>
 /// <remarks>Logic-free: pairing and ordering belong to the caller.</remarks>
 public interface IKeySender

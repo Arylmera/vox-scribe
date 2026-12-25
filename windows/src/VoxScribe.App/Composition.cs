@@ -249,6 +249,13 @@ public sealed class Composition : IAsyncDisposable
                 }
             }
 
+            engine.InsertionPoint = PlatformFactory.CreateInsertionPoint();
+            if (hotkey is DoubleTapHotkey { Inner: IKeyActivity activity })
+            {
+                var typing = engine;
+                activity.OtherKeyDown += (_, _) => typing.KeyTyped();
+            }
+
             engine.ExpandSnippet = spoken => Snippets.Expand(settings.Data.Snippets, spoken);
             engine.ForegroundTitle = () => settings.Data.Tones is { Count: > 0 } ? PlatformFactory.ForegroundTitle() : null;
 
@@ -290,6 +297,7 @@ public sealed class Composition : IAsyncDisposable
                 live.IncrementalInjection = settings.Data.IncrementalInjection;
                 live.SpokenPunctuation = settings.Data.SpokenPunctuation;
                 live.AnchorFocus = settings.Data.AnchorFocus;
+                live.SmartJoin = settings.Data.SmartJoin;
                 live.CommandWindowTitle = settings.Data.CommandWindowTitle;
                 live.Cleanup = BuildCleanup();
                 live.Edit = BuildEdit();

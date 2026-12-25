@@ -69,6 +69,11 @@ internal static class TypingSection
                     hint: "“virgule”, “point d'interrogation”, “à la ligne”, "
                         + "“comma”, “new line” and friends become the marks themselves. "
                         + "French and English."),
+                Panels.Toggle("Continue the text before the cursor",
+                    settings.Data.SmartJoin,
+                    v => save(settings.Data with { SmartJoin = v }),
+                    hint: "Adds the space between two dictations, and drops the capital in "
+                        + "mid-sentence. Reads the last few characters before the cursor, on this PC only."),
                 Panels.Labelled("SNIPPETS", new StackPanel
                 {
                     Spacing = Tokens.Space.Snug,

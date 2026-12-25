@@ -258,6 +258,10 @@ internal static class PlatformFactory
         }
     }
 
+    /// <summary>Creates the reader of the text before the caret, or null off Windows.</summary>
+    public static IInsertionPoint? CreateInsertionPoint() =>
+        Create<IInsertionPoint>("UiAutomationInsertionPoint", []);
+
     /// <summary>Creates the UI Automation focus anchor, or null off Windows.</summary>
     public static IFocusAnchor? CreateFocusAnchor() =>
         Create<IFocusAnchor>("UiAutomationFocusAnchor", []);

@@ -259,6 +259,19 @@ public sealed class RecordingTextInjector : ITextInjector
     }
 }
 
+/// <summary>Describes whatever insertion target the test sets.</summary>
+public sealed class FakeInsertionPoint : IInsertionPoint
+{
+    /// <summary>Builds a fake answering <paramref name="current"/>.</summary>
+    public FakeInsertionPoint(InsertionTarget? current) => Current = current;
+
+    /// <summary>What the next inspection answers.</summary>
+    public InsertionTarget? Current { get; set; }
+
+    /// <inheritdoc />
+    public ValueTask<InsertionTarget?> InspectAsync(CancellationToken cancellationToken) => ValueTask.FromResult(Current);
+}
+
 /// <summary>A focus anchor that records when it was captured and restored.</summary>
 public sealed class FakeFocusAnchor : IFocusAnchor
 {
