@@ -31,7 +31,7 @@ internal static class SpeechSection
         // (null for default) so the display string never has to be parsed back.
         var choices = new List<ComboBoxItem>
         {
-            new() { Content = "System default (communications device)", Tag = null },
+            new() { Content = "System default", Tag = null },
         };
         choices.AddRange(PlatformFactory.ListCaptureDevices()
             .Select(d => new ComboBoxItem { Content = d.Value, Tag = d.Key }));
@@ -61,7 +61,7 @@ internal static class SpeechSection
             Children =
             {
                 picker,
-                Panels.Note("Which microphone to record from. Takes effect the next time Vox-Scribe starts."),
+                Panels.Note("Which microphone to record from. Takes effect at the next dictation."),
             },
         };
     }

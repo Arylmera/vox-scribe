@@ -82,7 +82,7 @@ your text still lands where the caret is.
   not loaded, microphone blocked by Windows privacy settings); the message lingers a few
   seconds. Details go to the crash log.
 - **`Heard nothing`** — you spoke for 1.5 seconds or more and the microphone picked up no
-  speech. Check which one is selected in Settings → SPEECH.
+  speech. The message names the microphone; pick another in Settings → SPEECH.
 - **Latency readout** — after a clean finish the pill holds for a moment and the timer slot
   shows the wait you just felt, e.g. `1.2s` (from key release to text typed).
 
@@ -159,12 +159,12 @@ dictations (`kubernets → kubernetes`), it appears at the top of the list with 
 | SHORTCUTS | Raw, cleanup, undo, command, edit and Orca chords, the command window title, toggle mode, mute voice chat while dictating (off), a sound when recording starts and stops (off) and its volume. Escape while binding cancels — on the optional slots it *unbinds*. *Double tap* makes a shortcut wait for two quick presses. Every shortcut works the moment it is recorded. |
 | TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off), snippets |
 | CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; a style per window; the /parle and /say read-aloud toggle |
-| SPEECH | Microphone, local model status and its DOWNLOAD MODEL button, or a remote OpenAI-compatible transcription endpoint + model + API key |
+| SPEECH | Microphone (*System default* follows the *Default device* in Windows sound settings, not the *Default communications device*), local model status and its DOWNLOAD MODEL button, or a remote OpenAI-compatible transcription endpoint + model + API key |
 | GENERAL | Keep history, start at login (minimised to tray), the installed version, CHECK FOR UPDATES / INSTALL, and whether to check at start-up (on). A start-up check only offers — on the tray tooltip and as an *Update to …* tray menu entry; INSTALL downloads the installer, verifies it against the SHA-256 in the release notes, installs it silently and restarts Vox-Scribe |
 | APPEARANCE | Theme — Paper (default), Orb, Tide, Mono, Fluent or Glass, each with its own dictation pill; accent colour from the theme's curated swatches. Both apply immediately, no restart; light or dark follows Windows |
 
-Speech settings (microphone, remote server) take effect at next start; the rest is
-immediate.
+The remote server settings take effect at next start and the microphone at the next
+dictation; the rest is immediate.
 
 **Your endpoint, or Parakeet.** Point SPEECH → REMOTE SERVER at an OpenAI-compatible
 endpoint — a LiteLLM gateway in front of a faster machine, for instance — and transcription

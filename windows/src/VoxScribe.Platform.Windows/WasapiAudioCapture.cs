@@ -29,7 +29,7 @@ public sealed class WasapiAudioCapture : IAudioCapture
 {
     private const int BufferMilliseconds = 50;
 
-    private readonly string? _deviceId;
+    private readonly Func<string?> _deviceId;
     private WasapiCapture? _capture;
 
     private Channel<float[]>? _channel;
@@ -38,9 +38,15 @@ public sealed class WasapiAudioCapture : IAudioCapture
     private bool _nativeTargetFormat;
     private float[] _pullBuffer = [];
 
-    /// <summary>Captures from a specific device, or the default when null.</summary>
-    /// <param name="deviceId">An <c>MMDevice.ID</c>, or null for the system default.</param>
-    public WasapiAudioCapture(string? deviceId = null) => _deviceId = deviceId;
+    /// <summary>Captures from the device the settings name, or the default when they name none.</summary>
+    /// <param name="deviceId">
+    /// Asked at the start of every recording, so a new choice needs no restart. Returns an
+    /// <c>MMDevice.ID</c>, or null for the system default.
+    /// </param>
+    public WasapiAudioCapture(Func<string?> deviceId) => _deviceId = deviceId;
+
+    /// <inheritdoc />
+    public string? DeviceName { get; private set; }
 
     /// <inheritdoc />
     public bool IsCapturing { get; private set; }
@@ -69,11 +75,13 @@ public sealed class WasapiAudioCapture : IAudioCapture
     private void StartCapture()
     {
         using var enumerator = new MMDeviceEnumerator();
-        var device = _deviceId is null
-            // Communications, not Console: this follows the device the user chose as their
-            // default *communication* device, which is what headset users expect.
-            ? enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications)
-            : enumerator.GetDevice(_deviceId);
+        // Console, not Communications: it is the one Windows Settings shows as selected. The
+        // communications default is a second, near-hidden choice that can stay on a headset
+        // nobody is wearing.
+        var device = _deviceId() is { } id
+            ? enumerator.GetDevice(id)
+            : enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+        DeviceName = device.FriendlyName;
 
         // Bounded and drop-oldest so a slow consumer can never block the capture thread.
         // Losing the oldest audio is bad; stalling the audio engine is worse.

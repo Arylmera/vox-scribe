@@ -111,13 +111,15 @@ public sealed class SnippetAndToneTests
     public async Task A_microphone_too_quiet_to_hear_is_reported_and_a_short_tap_is_not(double seconds, bool reported)
     {
         await using var engine = await DictateAsync("never asked", new RecordingTextInjector(), capture: new Whisper(seconds));
-        engine.Notice.Contains("Heard nothing", StringComparison.Ordinal).ShouldBe(reported);
+        engine.Notice.Contains("Heard nothing from Headset", StringComparison.Ordinal).ShouldBe(reported);
     }
 
     /// <summary>Room noise far under the speech floor, but not digital silence.</summary>
     private sealed class Whisper(double seconds) : IAudioCapture
     {
         public bool IsCapturing => false;
+
+        public string? DeviceName => "Headset";
 
         public async IAsyncEnumerable<AudioChunk> CaptureAsync(
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)

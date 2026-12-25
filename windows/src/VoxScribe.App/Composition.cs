@@ -143,7 +143,7 @@ public sealed class Composition : IAsyncDisposable
         var dictionary = new DictionaryFile(DictionaryFile.DefaultPath);
         var transcripts = new TranscriptStore(TranscriptStore.DefaultPath);
 
-        var capture = PlatformFactory.CreateAudioCapture(settings.Data.AudioDeviceId);
+        var capture = PlatformFactory.CreateAudioCapture(() => settings.Data.AudioDeviceId);
         // Each shortcut can ask for a double tap; off, the wrapper passes everything through.
         IHotkeySource? Tappable(string slot, IHotkeySource? hook) => hook is null ? null
             : new DoubleTapHotkey(hook, () => settings.Data.DoubleTapShortcuts?.Contains(slot) == true);

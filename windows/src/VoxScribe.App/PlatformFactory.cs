@@ -68,8 +68,8 @@ internal static class PlatformFactory
     private static bool _resolverInstalled;
 
     /// <summary>Creates the WASAPI capture, or null off Windows.</summary>
-    /// <param name="deviceId">An <c>MMDevice.ID</c>, or null for the system default.</param>
-    public static IAudioCapture? CreateAudioCapture(string? deviceId = null) =>
+    /// <param name="deviceId">Asked at each recording: an <c>MMDevice.ID</c>, or null for the system default.</param>
+    public static IAudioCapture? CreateAudioCapture(Func<string?> deviceId) =>
         Create<IAudioCapture>("WasapiAudioCapture", [deviceId]);
 
     /// <summary>Active capture devices as (ID, friendly name) pairs; empty off Windows.</summary>

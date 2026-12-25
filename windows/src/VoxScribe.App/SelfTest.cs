@@ -116,7 +116,7 @@ public static class SelfTest
         var failures = Check("Windows platform assembly loads from the bundle", PlatformFactory.IsAvailable);
         if (!PlatformFactory.IsAvailable) return failures;
 
-        failures += Check("audio capture constructs", PlatformFactory.CreateAudioCapture() is not null);
+        failures += Check("audio capture constructs", PlatformFactory.CreateAudioCapture(() => null) is not null);
         failures += Check("text injector constructs", PlatformFactory.CreateTextInjector() is not null);
         failures += Check("window title reads", PlatformFactory.ForegroundTitle() is not null);
         failures += CheckAudioFile();

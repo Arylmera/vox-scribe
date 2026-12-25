@@ -286,8 +286,8 @@ public sealed record SettingsData
         """;
 
     /// <summary>
-    /// WASAPI capture device ID (<c>MMDevice.ID</c>), or null for the system default
-    /// communications device. Applied at startup.
+    /// WASAPI capture device ID (<c>MMDevice.ID</c>), or null for the system default.
+    /// Applied at the next dictation.
     /// </summary>
     public string? AudioDeviceId { get; init; }
 

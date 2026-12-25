@@ -42,6 +42,9 @@ public interface IAudioCapture : IAsyncDisposable
     /// <summary>Whether capture is currently running.</summary>
     bool IsCapturing { get; }
 
+    /// <summary>The microphone last opened, by its Windows name; null when unknown.</summary>
+    string? DeviceName => null;
+
     /// <summary>Starts capture and yields chunks until cancelled.</summary>
     IAsyncEnumerable<AudioChunk> CaptureAsync(CancellationToken cancellationToken);
 }

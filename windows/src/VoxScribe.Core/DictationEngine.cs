@@ -802,7 +802,7 @@ public sealed class DictationEngine : IAsyncDisposable
             // Nothing passed the speech floor: say so, or a turned-down microphone looks like a
             // broken app. A muted one (exact zeros) has already been reported while recording.
             if (pending.Length == 0 && _zeroSamples >= 0 && _capturedSamples >= BlockedMicrophoneSeconds * AudioChunk.SampleRate)
-                ReportNotice("Heard nothing — is the right microphone selected and loud enough?");
+                ReportNotice($"Heard nothing from {_capture.DeviceName ?? "the microphone"} — is it the right one, and loud enough?");
             return;
         }
 
@@ -1165,7 +1165,7 @@ public sealed class DictationEngine : IAsyncDisposable
         if (_zeroSamples < BlockedMicrophoneSeconds * AudioChunk.SampleRate) return;
 
         _zeroSamples = -1;
-        ReportNotice("Microphone delivers silence — check Windows microphone privacy settings");
+        ReportNotice($"{_capture.DeviceName ?? "Microphone"} delivers silence — check Windows microphone privacy settings");
     }
 
     private void SetState(DictationState state)
