@@ -1018,39 +1018,11 @@ public sealed class DictationEngine : IAsyncDisposable
         // Before Completed, so the history keeps what was actually typed. Skipped in
         // incremental mode, where the phrases are already in the target window and there is
         // nothing left to improve.
-        string? rawText = null;
-        TimeSpan? cleanupTime = null;
-        bool? cleanupFailed = null;
         if (snippet is not null) await StopCleaningAsync().ConfigureAwait(false);
-        else if (_rolling is { } rolling)
-        {
-            var beforeCleanup = text;
-            var startedAt = _clock.Now;
-
-            // Most phrases are done by now. What is left is the last one, however long the dictation.
-            await rolling.FinishAsync().ConfigureAwait(false);
-            cleanupFailed = rolling.Failed;
-            text = rolling.Failed ? rolling.Text : rolling.Text.TrimEnd();
-
-            if (spoken.Length > 1 && _cleanTyped == 0 && !rolling.Unanswered
-                && SpokenText.NeedsWholeLayout(beforeCleanup, text) && Cleanup is { } cleanup
-                && await cleanup(beforeCleanup, CancellationToken.None).ConfigureAwait(false) is { Succeeded: true } whole)
-            {
-                cleanupFailed = false;
-                text = whole.Text;
-            }
-
-            cleanupTime = _clock.Now - startedAt;
-            // Only a rewrite is worth keeping: identical raw text is noise for the miner.
-            if (!string.Equals(text, beforeCleanup, StringComparison.Ordinal)) rawText = beforeCleanup;
-        }
-
-        else if (_phraseFailed is { } failed)
-        {
-            cleanupFailed = failed;
-            var raw = PhraseText.Join(spoken.Select(s => s.AsHeard));
-            if (!string.Equals(text, raw, StringComparison.Ordinal)) rawText = raw;
-        }
+        var cleaned = snippet is null
+            ? await FinishCleanupAsync(text, spoken).ConfigureAwait(false)
+            : new Cleaned(text);
+        text = cleaned.Text;
 
         var result = new DictationResult(
             At: releasedAt,
@@ -1058,9 +1030,9 @@ public sealed class DictationEngine : IAsyncDisposable
             ProcessingTime: _clock.Now - releasedAt,
             Text: text,
             Corrections: [.. spoken.SelectMany(s => s.Corrections)],
-            RawText: rawText,
-            CleanupTime: cleanupTime,
-            CleanupFailed: cleanupFailed);
+            RawText: cleaned.RawText,
+            CleanupTime: cleaned.Time,
+            CleanupFailed: cleaned.Failed);
 
         Completed?.Invoke(this, result);
 
@@ -1113,6 +1085,43 @@ public sealed class DictationEngine : IAsyncDisposable
 
         Failed?.Invoke(this, new FailedDictation(releasedAt, samples));
     }
+
+    /// <summary>
+    /// The dictation as it goes out: improved by the cleanup that ran beside the recording, or as
+    /// its phrases were typed, or untouched when no cleanup ran.
+    /// </summary>
+    private async Task<Cleaned> FinishCleanupAsync(string text, Segment[] spoken)
+    {
+        if (_rolling is not { } rolling)
+        {
+            return _phraseFailed is { } failed
+                ? new Cleaned(text, RawIfChanged(PhraseText.Join(spoken.Select(s => s.AsHeard)), text), Failed: failed)
+                : new Cleaned(text);
+        }
+
+        var beforeCleanup = text;
+        var startedAt = _clock.Now;
+
+        // Most phrases are done by now. What is left is the last one, however long the dictation.
+        await rolling.FinishAsync().ConfigureAwait(false);
+        var cleanupFailed = rolling.Failed;
+        text = rolling.Failed ? rolling.Text : rolling.Text.TrimEnd();
+
+        if (spoken.Length > 1 && _cleanTyped == 0 && !rolling.Unanswered
+            && SpokenText.NeedsWholeLayout(beforeCleanup, text) && Cleanup is { } cleanup
+            && await cleanup(beforeCleanup, CancellationToken.None).ConfigureAwait(false) is { Succeeded: true } whole)
+        {
+            cleanupFailed = false;
+            text = whole.Text;
+        }
+
+        var cleanupTime = _clock.Now - startedAt;
+        return new Cleaned(text, RawIfChanged(beforeCleanup, text), cleanupTime, cleanupFailed);
+    }
+
+    /// <summary>Only a rewrite is worth keeping: identical raw text is noise for the miner.</summary>
+    private static string? RawIfChanged(string raw, string text) =>
+        string.Equals(text, raw, StringComparison.Ordinal) ? null : raw;
 
     /// <summary>
     /// Copies the selection, applies <paramref name="instruction"/> to it and types the result
@@ -1459,6 +1468,9 @@ public sealed class DictationEngine : IAsyncDisposable
         /// <summary>Handed to an Orca chat.</summary>
         Orca,
     }
+
+    /// <summary>The finished text, and what its cleanup did; the last two are null when none ran.</summary>
+    private readonly record struct Cleaned(string Text, string? RawText = null, TimeSpan? Time = null, bool? Failed = null);
 
     /// <summary>One transcribed segment, the corrections it took, and whether it never got its text.</summary>
     private readonly record struct Segment(string Text, IReadOnlyList<AppliedCorrection> Corrections, bool Lost = false)
