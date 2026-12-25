@@ -241,23 +241,6 @@ public sealed class Composition : IAsyncDisposable
 
             watching = engine;
 
-            // Rebuilt on every settings change, like the chords: the cleaner holds nothing
-            // but its endpoint, so swapping it live is free — and "restart to apply" on a
-            // field you just typed reads as broken.
-            TextCleaner? BuildCleaner() => settings.Data.CleanupEndpoint is { Length: > 0 } cleanupEndpoint
-                ? new TextCleaner(cleanupEndpoint, settings.Data.CleanupModel, settings.Data.CleanupApiKey, ReportFailure)
-                : null;
-
-            string? Tone() => AppTones.For(settings.Data.Tones, watching?.WindowTitle);
-
-            Func<string, string, CancellationToken, Task<EditOutcome>>? BuildEdit() =>
-                settings.Data.CleanupEndpoint is { Length: > 0 } editEndpoint
-                    ? new TextEditor(
-                        editEndpoint,
-                        settings.Data.EditModel is { Length: > 0 } editModel ? editModel : settings.Data.CleanupModel,
-                        settings.Data.CleanupApiKey).EditAsync
-                    : null;
-
             // The Orca chord: the plugin hook logs which Orca chat you write in, and the CLI
             // puts the dictation there. No window comes forward, so a game keeps its focus.
             engine.DeliverToOrca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli()).TryDeliverAsync;
@@ -269,20 +252,7 @@ public sealed class Composition : IAsyncDisposable
             void Apply()
             {
                 Rearm();
-                live.ToggleMode = settings.Data.PushToTalkToggle;
-                live.AutoStopSilenceSeconds = settings.Data.AutoStopSilenceSeconds;
-                live.IncrementalInjection = settings.Data.IncrementalInjection;
-                live.SpokenPunctuation = settings.Data.SpokenPunctuation;
-                live.AnchorFocus = settings.Data.AnchorFocus;
-                live.SmartJoin = settings.Data.SmartJoin;
-                live.AutoCleanup = settings.Data.AutoCleanup;
-                live.CommandWindowTitle = settings.Data.CommandWindowTitle;
-                var cleaner = BuildCleaner();
-                live.Cleanup = cleaner is null
-                    ? null
-                    : (text, cancellationToken) => cleaner.TryCleanAsync(text, Tone(), cancellationToken);
-                live.WarmCleanup = cleaner is null ? null : () => _ = cleaner.WarmAsync(Tone());
-                live.Edit = BuildEdit();
+                EngineSettings.Apply(live, settings, ReportFailure);
             }
 
             Apply();
