@@ -75,6 +75,11 @@ public sealed class FakeAudioCapture : IAudioCapture
     /// <inheritdoc />
     public bool IsCapturing { get; private set; }
 
+    private readonly TaskCompletionSource _played = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once every sample has been taken: a release before that cuts the last words.</summary>
+    public Task Played => _played.Task;
+
     /// <inheritdoc />
     public async IAsyncEnumerable<AudioChunk> CaptureAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -95,6 +100,8 @@ public sealed class FakeAudioCapture : IAudioCapture
 
                 await Task.Yield();
             }
+
+            _played.TrySetResult();
         }
         finally
         {
