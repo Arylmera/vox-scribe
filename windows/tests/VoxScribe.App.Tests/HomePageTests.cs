@@ -62,6 +62,25 @@ public sealed class HomePageTests
     }
 
     [AvaloniaFact]
+    public void The_footer_names_each_shortcut_with_its_own_chord()
+    {
+        var settings = new AppSettings(Path.Combine(Directory.CreateTempSubdirectory().FullName, "s.json"));
+        settings.Update(settings.Data with
+        {
+            PushToTalkKeys = [0x70],
+            CleanupPushToTalkKeys = [0x71],
+            UndoKeys = null,
+            CommandKeys = [0x72, 0x73],
+        });
+        var window = Host(new HomePage(Store(1), settings, _ => { }, _ => Task.CompletedTask));
+
+        var lines = window.GetVisualDescendants().OfType<TextBlock>()
+            .Select(t => string.Concat(t.Inlines?.OfType<Run>().Select(r => r.Text) ?? [])).ToArray();
+        foreach (var (label, keys) in new (string, int[]?)[] { ("Raw", [0x70]), ("Cleanup", [0x71]), ("Undo", null), ("Command", [0x72, 0x73]) })
+            lines.ShouldContain($"{Shell.Caps(label)} {Shell.Caps(Panels.Chord(keys))}");
+    }
+
+    [AvaloniaFact]
     public void Words_this_week_are_counted_from_history()
     {
         var window = Host(new HomePage(Store(7), null, _ => { }, _ => Task.CompletedTask));
