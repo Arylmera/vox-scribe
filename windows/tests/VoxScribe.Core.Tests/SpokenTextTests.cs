@@ -88,6 +88,7 @@ public sealed class SpokenTextTests
     [InlineData("actually the payment tests are failing on production since the last release wait we need to fix them", "We need to fix them.")]
     [InlineData("en fait le client ne veut pas signer le contrat avant vendredi enfin on verra demain", "On verra demain.")]
     [InlineData("enfin bref le client a signé hier soir pour deux ans en fait je t'envoie le contrat", "Je t'envoie le contrat.")]
+    [InlineData("mardi non le client ne signera pas le contrat avant vendredi enfin on verra demain", "On verra demain.")]
     [InlineData("je veux du thé et non du café", "Je veux du café.")]
     [InlineData("we have time but no money", "We have money.")]
     [InlineData("il n'y a personne au bureau", "Il y a une personne au bureau.")]
