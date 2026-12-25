@@ -344,7 +344,9 @@ public static class SpokenText
         {
             var word = tokens[i].Text;
             var no = Negations.Contains(word)
-                || (word is "plus" or "personne" && Enumerable.Range(1, 3).Any(back => i >= back && tokens[i - back].Text is "ne" or "n"));
+                || (word is "plus" or "personne" && Enumerable.Range(1, 3).Any(back => i >= back && tokens[i - back].Text is "ne" or "n"))
+                // As the subject it comes first: "personne n'a", "personne d'autre ne".
+                || (word == "personne" && Enumerable.Range(1, 3).Any(on => i + on < tokens.Count && tokens[i + on].Text is "ne" or "n"));
             if (no) count++;
         }
 
