@@ -187,9 +187,9 @@ public sealed record SettingsData
     /// null to type it as transcribed.
     /// </summary>
     /// <remarks>
-    /// Off by default. The pass costs a LAN round trip between the key release and the text
-    /// appearing, and it is skipped entirely in incremental mode — by the time the utterance
-    /// ends there, every phrase has already been typed.
+    /// Off by default. Most phrases are cleaned while the user still speaks; the last one costs a
+    /// LAN round trip between the key release and the text appearing. With
+    /// <see cref="IncrementalInjection"/> only settled sentences are typed, because typed text is never taken back.
     /// </remarks>
     public string? CleanupEndpoint { get; init; }
 
@@ -304,7 +304,7 @@ public sealed record SettingsData
     public string? AudioDeviceId { get; init; }
 
     /// <summary>
-    /// Visual theme id: "paper" (the default), "orb", "tide", "mono" or "fluent". Unknown
+    /// Visual theme id: "paper" (the default), "orb", "tide", "mono", "fluent" or "glass". Unknown
     /// values — including the retired "deep-field", "signal-house" and "manuscript" — fall back
     /// to Paper, so old or hand-edited files keep working.
     /// </summary>

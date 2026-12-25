@@ -750,8 +750,8 @@ public sealed class DictationEngine : IAsyncDisposable
     }
 
     /// <summary>
-    /// Optional repair pass applied to the finished utterance before it is reported and
-    /// typed. Null leaves the transcript exactly as the engine produced it.
+    /// Optional repair pass, run beside the recording on each phrase with the sentence before it,
+    /// and once more on the whole text for a list. Null leaves the transcript exactly as the engine produced it.
     /// </summary>
     /// <remarks>
     /// A delegate rather than an interface: there is one implementation
@@ -782,9 +782,8 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// Reports the outcome, not the intention: pressing the cleanup shortcut with no endpoint
-    /// configured, or while typing each phrase as it is spoken, changes nothing about the text
-    /// — and a badge that promised otherwise would be lying at the one moment the user is
-    /// looking at it.
+    /// configured changes nothing about the text — and a badge that promised otherwise would be
+    /// lying at the one moment the user is looking at it.
     /// </remarks>
     public bool CleaningThisUtterance =>
         _cleanThisUtterance && Cleanup is not null;
@@ -1015,9 +1014,7 @@ public sealed class DictationEngine : IAsyncDisposable
         var snippet = ExpandSnippet?.Invoke(text);
         text = snippet ?? text;
 
-        // Before Completed, so the history keeps what was actually typed. Skipped in
-        // incremental mode, where the phrases are already in the target window and there is
-        // nothing left to improve.
+        // Before Completed, so the history keeps what was actually typed.
         if (snippet is not null) await StopCleaningAsync().ConfigureAwait(false);
         var cleaned = snippet is null
             ? await FinishCleanupAsync(text, spoken).ConfigureAwait(false)

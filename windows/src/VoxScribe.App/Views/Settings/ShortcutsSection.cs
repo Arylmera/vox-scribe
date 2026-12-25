@@ -87,7 +87,7 @@ internal static class ShortcutsSection
         });
     }
 
-    /// <summary>The Orca chord's current target, refreshed whenever the section is shown.</summary>
+    /// <summary>One box per shortcut: ticked, it starts on the second of two quick presses.</summary>
     private static StackPanel DoubleTap(AppSettings settings, Action<SettingsData> save)
     {
         var choices = new WrapPanel { ItemSpacing = Tokens.Space.Base };
@@ -113,6 +113,7 @@ internal static class ShortcutsSection
         };
     }
 
+    /// <summary>The Orca chord's current target, refreshed whenever the section is shown.</summary>
     private static TextBlock OrcaTarget(Func<Task<string>>? describe)
     {
         var note = Panels.Note(string.Empty);
