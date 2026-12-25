@@ -556,8 +556,24 @@ public sealed class DictationEngine : IAsyncDisposable
     /// <summary>What the start of this utterance follows; read once, before its first characters.</summary>
     private InsertionTarget? _target;
 
-    /// <summary>Tells the engine the user typed something, so the caret may no longer follow the last dictation.</summary>
-    public void KeyTyped() => _lastTyped = null;
+    private int _keysTyped;
+
+    /// <summary>
+    /// Tells the engine a key went down, so the caret may no longer follow the last dictation.
+    /// Keys that move no caret are ignored: Shift is half of a two-key shortcut.
+    /// </summary>
+    /// <param name="key">The Windows virtual-key code.</param>
+    public void KeyTyped(int key)
+    {
+        var movesNothing = key is >= 0x10 and <= 0x14   // Shift, Ctrl, Alt, Pause, Caps Lock
+            or >= 0x5B and <= 0x5C                      // Windows
+            or >= 0x70 and <= 0x87                      // F1 to F24
+            or >= 0xA0 and <= 0xB7;                     // left and right modifiers, volume, media
+        if (movesNothing) return;
+
+        Interlocked.Increment(ref _keysTyped);
+        _lastTyped = null;
+    }
 
     /// <summary>Reads the target, then types <paramref name="text"/> as a continuation of what is there.</summary>
     /// <param name="text">The dictation, or a snippet's block.</param>
@@ -565,7 +581,7 @@ public sealed class DictationEngine : IAsyncDisposable
     private async Task TypeFirstAsync(string text, bool verbatim = false)
     {
         _target = InsertionPoint is { } point
-            ? await point.InspectAsync(CancellationToken.None).ConfigureAwait(false)
+            ? await point.InspectAsync(SmartJoin, CancellationToken.None).ConfigureAwait(false)
             : null;
 
         // Typed all the same: Windows reports success either way, so only the user can tell.
@@ -584,9 +600,12 @@ public sealed class DictationEngine : IAsyncDisposable
     /// <summary>Types and journals. Journalled only when delivered: undo replays the journal as backspaces.</summary>
     private async Task TypeAsync(string text)
     {
+        var keys = Volatile.Read(ref _keysTyped);
         if (!await _injector.InjectAsync(text, CancellationToken.None).ConfigureAwait(false)) return;
         Journal.Record(text);
-        _lastTyped = _target is { } target ? new LastTyped(target.Window, text) : null;
+
+        // A paste takes half a second: Enter pressed meanwhile has already moved the caret.
+        _lastTyped = _target is { } target && keys == Volatile.Read(ref _keysTyped) ? new LastTyped(target.Window, text) : null;
     }
 
     /// <summary>The block to type instead of a dictation that is exactly a snippet's phrase, or null.</summary>
@@ -928,7 +947,9 @@ public sealed class DictationEngine : IAsyncDisposable
             // The phrase itself was typed as it landed: take it back, then type its block.
             if (snippet is null || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
             _lastTyped = null;
-            await TypeFirstAsync(text, verbatim: true).ConfigureAwait(false);
+
+            // What stood before the phrase, not a new reading: the app may not have deleted it yet.
+            await TypeAsync(Joined(text, verbatim: true)).ConfigureAwait(false);
             return;
         }
 

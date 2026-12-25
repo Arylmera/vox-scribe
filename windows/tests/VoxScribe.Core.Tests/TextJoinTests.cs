@@ -106,11 +106,13 @@ public sealed class TextJoinTests
     {
         var hotkey = new FakeHotkeySource();
         var injector = new RecordingTextInjector();
-        await using var engine = Build(hotkey, injector, new FakeInsertionPoint(new(1, "Salut.", false)));
+        var point = new FakeInsertionPoint(new(1, "Salut.", false));
+        await using var engine = Build(hotkey, injector, point);
         engine.SmartJoin = false;
 
         await DictateAsync(hotkey, engine);
         injector.Injected.ShouldBe(["Bonjour."]);
+        point.TextReads.ShouldBe(0);
     }
 
     [Fact]
@@ -121,6 +123,51 @@ public sealed class TextJoinTests
         await using var engine = Build(hotkey, injector, new FakeInsertionPoint(new(1, null, false)));
 
         await DictateAsync(hotkey, engine);
+        await DictateAsync(hotkey, engine);
+        injector.Injected.ShouldBe(["Bonjour.", " Bonjour."]);
+    }
+
+    [Fact]
+    public async Task A_key_pressed_while_the_text_is_being_pasted_counts()
+    {
+        var hotkey = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        await using var engine = Build(hotkey, injector, new FakeInsertionPoint(new(1, null, false)));
+        injector.Injecting = () => engine.KeyTyped(0x0D);
+
+        await DictateAsync(hotkey, engine);
+        await DictateAsync(hotkey, engine);
+        injector.Injected.ShouldBe(["Bonjour.", "Bonjour."]);
+    }
+
+    [Fact]
+    public async Task A_snippet_replacing_its_phrase_follows_what_stood_before_the_phrase()
+    {
+        var hotkey = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        var point = new FakeInsertionPoint(new(1, "mot ", false));
+        await using var engine = Build(hotkey, injector, point, incremental: true);
+        engine.ExpandSnippet = _ => "Bloc";
+        // The app has not processed the backspaces yet: a second reading would see the phrase.
+        injector.Injecting = () => point.Current = new(1, "mot Bonjour.", false);
+
+        await DictateAsync(hotkey, engine);
+        injector.Injected.ShouldBe(["Bonjour.", "Bloc"]);
+    }
+
+    [Theory]
+    [InlineData(0xA0)]   // left Shift, half of the cleanup shortcut
+    [InlineData(0x11)]   // Ctrl
+    [InlineData(0xAF)]   // volume up
+    [InlineData(0x78)]   // F9
+    public async Task A_key_that_moves_no_caret_changes_nothing(int key)
+    {
+        var hotkey = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        await using var engine = Build(hotkey, injector, new FakeInsertionPoint(new(1, null, false)));
+
+        await DictateAsync(hotkey, engine);
+        engine.KeyTyped(key);
         await DictateAsync(hotkey, engine);
         injector.Injected.ShouldBe(["Bonjour.", " Bonjour."]);
     }
@@ -137,7 +184,7 @@ public sealed class TextJoinTests
         await using var engine = Build(hotkey, injector, point);
 
         await DictateAsync(hotkey, engine);
-        if (what == "key") engine.KeyTyped();
+        if (what == "key") engine.KeyTyped(0x0D);
         if (what == "window") point.Current = new(2, null, false);
         if (what == "undo") await engine.UndoLastDictationAsync(CancellationToken.None);
         await DictateAsync(hotkey, engine);

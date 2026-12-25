@@ -69,7 +69,7 @@ public sealed class DoubleTapHotkey : IHotkeySource
         _pressedAt = null;
     }
 
-    private void OnOtherKey(object? sender, EventArgs e) => _pressedAt = _tappedAt = null;
+    private void OnOtherKey(object? sender, int key) => _pressedAt = _tappedAt = null;
 
     /// <inheritdoc />
     public bool Start() => Inner.Start();

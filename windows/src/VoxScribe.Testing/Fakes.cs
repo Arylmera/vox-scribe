@@ -218,10 +218,14 @@ public sealed class RecordingTextInjector : ITextInjector
     /// <summary>Everything injected, in order.</summary>
     public List<string> Injected { get; } = [];
 
+    /// <summary>Runs inside every injection, for what happens while a paste is under way.</summary>
+    public Action? Injecting { get; set; }
+
     /// <inheritdoc />
     public ValueTask<bool> InjectAsync(string text, CancellationToken cancellationToken)
     {
         Injected.Add(text);
+        Injecting?.Invoke();
         return ValueTask.FromResult(true);
     }
 
@@ -269,7 +273,14 @@ public sealed class FakeInsertionPoint : IInsertionPoint
     public InsertionTarget? Current { get; set; }
 
     /// <inheritdoc />
-    public ValueTask<InsertionTarget?> InspectAsync(CancellationToken cancellationToken) => ValueTask.FromResult(Current);
+    public ValueTask<InsertionTarget?> InspectAsync(bool readText, CancellationToken cancellationToken)
+    {
+        if (readText) TextReads++;
+        return ValueTask.FromResult(readText ? Current : Current is { } c ? c with { TextBefore = null } : null);
+    }
+
+    /// <summary>How many inspections asked for the text.</summary>
+    public int TextReads { get; private set; }
 }
 
 /// <summary>A focus anchor that records when it was captured and restored.</summary>

@@ -15,7 +15,8 @@ public static class SpokenText
 
     private static readonly HashSet<string> Fillers = new(StringComparer.Ordinal)
     {
-        "euh", "heu", "hum", "hmm", "bah", "ben", "hein", "uh", "uhh", "um", "umm", "er", "erm",
+        // Not "ben" nor "er": Ben is a colleague, and ER a place.
+        "euh", "heu", "hum", "hmm", "bah", "hein", "uh", "uhh", "um", "umm", "erm",
     };
 
     private static readonly Dictionary<string, int> Small = Values(
@@ -29,10 +30,20 @@ public static class SpokenText
     private static readonly Dictionary<string, int> Scales = Values(
         "cent=100 cents=100 hundred=100 mille=1000 thousand=1000 million=1000000 millions=1000000");
 
-    /// <summary>Words written differently for the same thing. An ordinal is its digit, as in "1er".</summary>
+    /// <summary>Words written differently for the same thing.</summary>
     private static readonly Dictionary<string, string> Same = Pairs(
-        "euro=euros dollar=dollars heure=heures premier=1 première=1 first=1 deuxième=2 second=2 "
-        + "seconde=2 troisième=3 third=3");
+        "euro=euros dollar=dollars heure=heures minus=moins");
+
+    /// <summary>Ordinals no suffix rule finds. The others are their number plus "ième" or "th".</summary>
+    private static readonly Dictionary<string, int> IrregularOrdinals = Values(
+        "premier=1 première=1 first=1 second=2 seconde=2 deuxième=2 third=3 cinquième=5 fifth=5 eighth=8 "
+        + "neuvième=9 ninth=9 twelfth=12 twentieth=20 thirtieth=30");
+
+    /// <summary>Never the end of a longer number: "vingt seconde", "the twenty second timeout".</summary>
+    private static readonly HashSet<string> LoneOrdinals = new(StringComparer.Ordinal)
+    {
+        "premier", "première", "second", "seconde", "deuxième",
+    };
 
     private static Dictionary<string, string> Pairs(string list) =>
         list.Split(' ').Select(pair => pair.Split('=')).ToDictionary(p => p[0], p => p[1], StringComparer.Ordinal);
@@ -43,6 +54,14 @@ public static class SpokenText
     private static readonly (Regex Find, string Write)[] Rewrites =
     [
         (new(@"^[ \t]*(\d+[.)]|[-*•])[ \t]+", Options | RegexOptions.Multiline, MatchTimeout), ""),
+        (new(@"(?<![\p{L}])can['’]?t(?![\p{L}])|(?<![\p{L}])cannot(?![\p{L}])", Options, MatchTimeout), "can not"),
+        (new(@"(?<![\p{L}])won['’]t(?![\p{L}])", Options, MatchTimeout), "will not"),
+        (new(@"n['’]t(?![\p{L}])", Options, MatchTimeout), " not"),
+        (new(@"(?<!après[ \-]|[\p{L}])midi(?![\p{L}])", Options, MatchTimeout), "12 heures"),
+        (new(@"(?<![\p{L}])minuit(?![\p{L}])", Options, MatchTimeout), "0 heures"),
+        (new(@"(?<=heures? )et demie?(?![\p{L}])|(?<![\p{L}])half past(?![\p{L}])", Options, MatchTimeout), "30"),
+        (new(@"(?<=heures? )et quart(?![\p{L}])|(?<![\p{L}])quarter past(?![\p{L}])", Options, MatchTimeout), "15"),
+        (new(@"(?<![\p{L}\p{N}])-(?=\d)", Options, MatchTimeout), " moins "),
         (new(@"(?<=\d)[ .,\u00A0\u202F](?=\d{3}(?!\d))", Options, MatchTimeout), ""),
         (new(@"(?<=\d)(ère|ème|eme|er|re|nde|nd|st|rd|th|e)(?![\p{L}\p{N}])", Options, MatchTimeout), ""),
         (new(@"(?<=\d)[ \u00A0\u202F]?h(?![\p{L}])", Options, MatchTimeout), " heures "),
@@ -51,39 +70,44 @@ public static class SpokenText
         (new(@"\$", Options, MatchTimeout), " dollars "),
     ];
 
-    private static readonly Regex WordOrNumber = new(@"\p{L}+|\d+", Options, MatchTimeout);
+    private static readonly Regex WordOrNumber = new(@"\p{L}+|\d+(?:[.,]\d+)?", Options, MatchTimeout);
 
     /// <summary>
     /// Anything that can announce a change of mind. Broad on purpose: it only opens the
     /// removal-only check of <see cref="IsChangeOfMind"/>, which cannot let an invented word in.
     /// </summary>
-    private static readonly Regex Marker = new(
-        @"(?<![\p{L}\p{N}])(non|plut[oô]t|pardon|enfin|en fait|je veux dire|attends|correction|"
-        + @"no|actually|sorry|wait|rather|i mean|scratch that|never mind|make it)(?![\p{L}\p{N}])",
-        Options, MatchTimeout);
+    private static readonly string[][] Markers =
+    [
+        .. "non,plutôt,plutot,pardon,enfin,en fait,je veux dire,attends,correction,no,actually,sorry,wait,rather,i mean,scratch that,never mind,make it"
+            .Split(',').Select(m => m.Split(' ')),
+    ];
 
-    /// <summary>Words that say no. Losing one says the opposite.</summary>
-    private static readonly HashSet<string> Negations = new(StringComparer.Ordinal) { "pas", "jamais", "not", "never" };
-
-    /// <summary>Words that turn a sentence round, or a question into its answer, when they were not said.</summary>
-    private static readonly HashSet<string> Decisive = new(Negations, StringComparer.Ordinal)
+    /// <summary>Words that say no. One more or one less says the opposite. "plus" counts after "ne".</summary>
+    private static readonly HashSet<string> Negations = new(StringComparer.Ordinal)
     {
-        "oui", "non", "yes", "no", "je", "tu", "nous", "vous", "i", "you", "we",
+        "non", "pas", "jamais", "rien", "aucun", "aucune", "sans", "ni",
+        "no", "not", "never", "nothing", "nobody", "none", "without",
+    };
+
+    /// <summary>Words that turn a question into its answer, or a number round, when they were not said.</summary>
+    private static readonly HashSet<string> Decisive = new(StringComparer.Ordinal)
+    {
+        "oui", "yes", "je", "tu", "nous", "vous", "i", "you", "we", "moins",
     };
 
     /// <summary>
-    /// The change of mind said outright. Narrow, unlike <see cref="Marker"/>: this one costs a model
+    /// The change of mind said outright. Narrow, unlike <see cref="Markers"/>: this one costs a model
     /// call, and "non" or "actually" alone usually corrects nothing.
     /// </summary>
     private static readonly Regex SaidOutright = new(
         @"(?<![\p{L}\p{N}])(non,?[ ](plut[oô]t|pardon|attends|en fait)|(enfin|en fait|ah),?[ ]non|ou plut[oô]t|"
-        + @"je veux dire|no,?[ ](wait|actually|sorry|make)|i mean|scratch that|never mind)(?![\p{L}\p{N}])"
-        + @"|,[ ](non|no|actually|pardon|sorry),[ ]",
+        + @"je veux dire|no,?[ ](wait|actually|sorry|make)|i mean(?=,?[ ])|scratch that|never mind)(?![\p{L}\p{N}])"
+        + @"|(?<!non|no),[ ](non|no|actually|pardon|sorry),[ ]",
         Options, MatchTimeout);
 
-    /// <summary>"nous nous" and "vous vous" are grammar, not a stutter.</summary>
+    /// <summary>A repeated word, minus the pairs that are ordinary grammar.</summary>
     private static readonly Regex Stutter = new(
-        @"(?<![\p{L}\p{N}])(?!nous |vous )(\p{L}{2,}) \1(?![\p{L}\p{N}])", Options, MatchTimeout);
+        @"(?<![\p{L}\p{N}])(?!nous |vous |très |had |that )(\p{L}{2,}) \1(?![\p{L}\p{N}])", Options, MatchTimeout);
 
     private static readonly Regex PercentInWords = new(@"(?<![\p{L}])(pour cent|per ?cent)(?![\p{L}])", Options, MatchTimeout);
 
@@ -109,13 +133,14 @@ public static class SpokenText
         return false;
     }
 
-    /// <summary>The most words one change of mind may remove, its own marker included.</summary>
-    private const int MaxRemovedPerMarker = 10;
+    /// <summary>The most words one change of mind may take back.</summary>
+    private const int LongestAbandoned = 6;
 
     /// <summary>One word or number.</summary>
     /// <param name="Text">The word in lower case, or the number in digits.</param>
     /// <param name="IsNumber">False for a lone "un" or an ordinal, which are ordinary words too.</param>
-    public readonly record struct Token(string Text, bool IsNumber);
+    /// <param name="Spelled">Whether the number was said in words.</param>
+    public readonly record struct Token(string Text, bool IsNumber, bool Spelled = false);
 
     /// <summary>The words of <paramref name="text"/>, without fillers, numbers in digits.</summary>
     public static IReadOnlyList<Token> Read(string text)
@@ -130,19 +155,22 @@ public static class SpokenText
             var word = words[i];
             if (char.IsAsciiDigit(word[0]))
             {
-                var digits = word.TrimStart('0');
-                tokens.Add(new Token(digits.Length == 0 ? "0" : digits, IsNumber: true));
                 i++;
+                var digits = decimal.TryParse(word.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+                    ? Write(Scaled(value, words, ref i))
+                    : word;
+                tokens.Add(new Token(digits, IsNumber: true));
             }
             else if (Small.ContainsKey(word) || Scales.ContainsKey(word))
             {
                 var start = i;
-                var value = ReadNumber(words, ref i);
-                tokens.Add(new Token(value.ToString(CultureInfo.InvariantCulture), IsNumber: value != 1 || i - start > 1));
+                var value = Scaled(WithDecimals(ReadNumber(words, ref i), words, ref i), words, ref i);
+                tokens.Add(new Token(Write(value), IsNumber: value != 1 || i - start > 1, Spelled: true));
             }
             else
             {
-                tokens.Add(new Token(Same.GetValueOrDefault(word, word), IsNumber: false));
+                tokens.Add(new Token(
+                    Ordinal(word) is { } rank ? Write(rank) : Same.GetValueOrDefault(word, word), IsNumber: false));
                 i++;
             }
         }
@@ -150,8 +178,44 @@ public static class SpokenText
         return tokens;
     }
 
+    private static string Write(decimal value) => value.ToString("0.############", CultureInfo.InvariantCulture);
+
+    /// <summary>"2 millions", "3,5 millions": a scale after a finished number multiplies it.</summary>
+    private static decimal Scaled(decimal value, string[] words, ref int i) =>
+        i < words.Length && value < 1_000 && Scales.TryGetValue(words[i], out var scale) && scale > 100 && i++ >= 0
+            ? value * scale
+            : value;
+
+    /// <summary>"trois virgule cinq", "three point five".</summary>
+    private static decimal WithDecimals(long whole, string[] words, ref int i)
+    {
+        if (i + 1 >= words.Length || words[i] is not ("virgule" or "point" or "comma") || !Small.ContainsKey(words[i + 1]))
+            return whole;
+
+        i++;
+        var zeros = "";
+        while (i + 1 < words.Length && Small.GetValueOrDefault(words[i], -1) == 0 && Small.ContainsKey(words[i + 1]))
+        {
+            zeros += "0";
+            i++;
+        }
+
+        return decimal.Parse($"{whole}.{zeros}{ReadNumber(words, ref i, scales: false)}", CultureInfo.InvariantCulture);
+    }
+
+    private static int? Ordinal(string word)
+    {
+        if (IrregularOrdinals.TryGetValue(word, out var rank)) return rank;
+        var stem = word.EndsWith("ième", StringComparison.Ordinal) ? word[..^4]
+            : word.EndsWith("th", StringComparison.Ordinal) ? word[..^2]
+            : null;
+        return stem is null ? null
+            : Small.TryGetValue(stem, out rank) || Small.TryGetValue(stem + "e", out rank) ? rank
+            : null;
+    }
+
     /// <summary>Reads one number from <paramref name="i"/> on, and stops where the next one starts.</summary>
-    private static long ReadNumber(string[] words, ref int i)
+    private static long ReadNumber(string[] words, ref int i, bool scales = true)
     {
         long total = 0;
         var group = 0;
@@ -167,7 +231,13 @@ public static class SpokenText
                 else if (first || Follows(group, total, small)) group += small;
                 else break;
             }
-            else if (at == i && Scales.TryGetValue(words[at], out var scale))
+            else if (!first && !LoneOrdinals.Contains(words[at]) && Ordinal(words[at]) is { } rank && Follows(group, total, rank))
+            {
+                // "vingt et unième", "twenty first": an ordinal always ends the number.
+                i = at + 1;
+                return total + group + rank;
+            }
+            else if (scales && at == i && Scales.TryGetValue(words[at], out var scale))
             {
                 if (scale == 100 && group < 100) group = Math.Max(group, 1) * 100;
                 else if (scale > 100 && (total == 0 || total >= scale * 1_000L))
@@ -199,53 +269,142 @@ public static class SpokenText
     }
 
     /// <summary>
-    /// Every number in <paramref name="tokens"/>, plus each pair said in a row as one: "vingt
+    /// Every number in <paramref name="tokens"/>, plus each year said in two halves: "vingt
     /// vingt-six" is also 2026.
     /// </summary>
-    public static IReadOnlySet<string> Numbers(IReadOnlyList<Token> tokens)
+    private static HashSet<string> Numbers(IReadOnlyList<Token> tokens)
     {
-        var numbers = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < tokens.Count; i++)
+        var numbers = tokens.Where(t => char.IsAsciiDigit(t.Text[0])).Select(t => t.Text).ToHashSet(StringComparer.Ordinal);
+        for (var i = 1; i < tokens.Count; i++)
         {
-            if (!char.IsAsciiDigit(tokens[i].Text[0])) continue;
-            numbers.Add(tokens[i].Text);
-            if (i > 0 && tokens[i].IsNumber && tokens[i - 1].IsNumber) numbers.Add(tokens[i - 1].Text + tokens[i].Text);
+            if (Year(tokens, i) is { } year) numbers.Add(year);
         }
 
         return numbers;
     }
 
-    /// <summary>Whether something in <paramref name="text"/> can announce a change of mind.</summary>
-    public static bool MayChangeMind(string text) => Marker.IsMatch(text);
+    /// <summary>The year whose second half is token <paramref name="i"/>, or null.</summary>
+    private static string? Year(IReadOnlyList<Token> tokens, int i) =>
+        i > 0 && i < tokens.Count
+        && tokens[i - 1] is { Spelled: true, Text.Length: 2 } century && tokens[i] is { Spelled: true, Text.Length: 2 } rest
+            ? century.Text + rest.Text
+            : null;
 
-    /// <summary>Whether <paramref name="repaired"/> says no, yes, I or you where <paramref name="spoken"/> did not.</summary>
-    public static bool AddsStance(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired) =>
-        repaired.Any(t => Decisive.Contains(t.Text) && !spoken.Contains(t));
-
-    /// <summary>Whether <paramref name="repaired"/> lost a negation of <paramref name="spoken"/>.</summary>
-    public static bool DropsNegation(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired) =>
-        spoken.Any(t => Negations.Contains(t.Text) && !repaired.Contains(t));
+    /// <summary>Whether <paramref name="repaired"/> holds a number that was not said.</summary>
+    public static bool AddsNumber(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired)
+    {
+        var said = Numbers(spoken);
+        return repaired.Any(t => t.IsNumber && !said.Contains(t.Text));
+    }
 
     /// <summary>
-    /// Whether <paramref name="repaired"/> is <paramref name="spoken"/> with an abandoned version
-    /// taken out: same words, same order, same last word, and not much missing.
+    /// Whether a number of <paramref name="spoken"/> is gone. One that became the numbering of a
+    /// list is not, nor is the zero of "zéro six", which is written 06.
     /// </summary>
-    public static bool IsChangeOfMind(string spoken, string repaired)
+    public static bool DropsNumber(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired, string repairedText)
     {
-        var markers = Marker.Count(spoken);
-        if (markers == 0) return false;
+        var written = Numbers(repaired);
+        written.UnionWith(ListNumber.Matches(repairedText).Select(m => m.Groups[1].Value));
 
-        var said = Read(spoken);
-        var kept = Read(repaired);
-        if (kept.Count == 0 || said[^1].Text != kept[^1].Text) return false;
-        if (said.Count - kept.Count > markers * MaxRemovedPerMarker) return false;
-
-        var next = 0;
-        foreach (var token in said)
+        for (var i = 0; i < spoken.Count; i++)
         {
-            if (next < kept.Count && token.Text == kept[next].Text) next++;
+            if (!spoken[i].IsNumber || written.Contains(spoken[i].Text)) continue;
+            if (spoken[i].Text == "0" && i + 1 < spoken.Count && spoken[i + 1].IsNumber) continue;
+            if (Year(spoken, i) is { } ends && written.Contains(ends)) continue;
+            if (Year(spoken, i + 1) is { } starts && written.Contains(starts)) continue;
+            return true;
         }
 
-        return next == kept.Count;
+        return false;
+    }
+
+    private static readonly Regex ListNumber = new(@"^[ \t]*(\d+)[.)][ \t]", Options | RegexOptions.Multiline, MatchTimeout);
+
+    /// <summary>Whether <paramref name="repaired"/> says yes, I or you where <paramref name="spoken"/> did not.</summary>
+    public static bool AddsStance(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired) =>
+        repaired.Any(t => Decisive.Contains(t.Text) && !spoken.Any(s => s.Text == t.Text));
+
+    /// <summary>Whether the two do not say no the same number of times.</summary>
+    public static bool ChangesNegation(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired) =>
+        Refusals(spoken) != Refusals(repaired);
+
+    private static int Refusals(IReadOnlyList<Token> tokens)
+    {
+        var count = 0;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var word = tokens[i].Text;
+            var no = Negations.Contains(word)
+                || (word == "plus" && Enumerable.Range(1, 3).Any(back => i >= back && tokens[i - back].Text is "ne" or "n"));
+            if (no && (i == 0 || tokens[i - 1].Text != word)) count++;   // "non non" is one no
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="repaired"/> is <paramref name="spoken"/> with abandoned versions
+    /// taken out, and nothing else: same words, same order, same last word.
+    /// </summary>
+    public static bool IsChangeOfMind(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired)
+    {
+        if (spoken.Count == 0 || repaired.Count == 0 || spoken[^1].Text != repaired[^1].Text) return false;
+
+        var kept = repaired.Select(t => t.Text).ToHashSet(StringComparer.Ordinal);
+        var next = 0;
+        var from = 0;
+        var changed = false;
+        for (var i = 0; i < spoken.Count; i++)
+        {
+            if (next == repaired.Count || spoken[i].Text != repaired[next].Text) continue;
+            if (i > from)
+            {
+                if (!IsAbandoned(spoken, from, i, kept)) return false;
+                changed = true;
+            }
+
+            next++;
+            from = i + 1;
+        }
+
+        return changed && next == repaired.Count && (from == spoken.Count || IsAbandoned(spoken, from, spoken.Count, kept));
+    }
+
+    /// <summary>
+    /// Whether the words from <paramref name="from"/> to <paramref name="to"/> are a version taken
+    /// back: a few words, a marker, then at most a restart in words that stay ("non mets-le à…").
+    /// </summary>
+    private static bool IsAbandoned(IReadOnlyList<Token> spoken, int from, int to, HashSet<string> kept)
+    {
+        int? firstMarker = null;
+        var afterMarker = from;
+        var onlyNo = true;
+        for (var i = from; i < to;)
+        {
+            var marker = Markers.FirstOrDefault(m => i + m.Length <= to
+                && m.Select((word, k) => spoken[i + k].Text == word).All(same => same));
+            if (marker is null)
+            {
+                i++;
+                continue;
+            }
+
+            firstMarker ??= i;
+            onlyNo &= marker is ["non"] or ["no"];
+            i += marker.Length;
+            afterMarker = i;
+        }
+
+        if (firstMarker is not { } first || first - from > LongestAbandoned) return false;
+
+        // A "non" with nothing before it to take back is an answer, not a correction.
+        if (first == from && onlyNo) return false;
+
+        for (var i = afterMarker; i < to; i++)
+        {
+            if (!kept.Contains(spoken[i].Text) || Negations.Contains(spoken[i].Text)) return false;
+        }
+
+        return true;
     }
 }

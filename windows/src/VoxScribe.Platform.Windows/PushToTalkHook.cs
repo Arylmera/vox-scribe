@@ -113,7 +113,7 @@ public sealed class PushToTalkHook : IHotkeySource, IKeyActivity
     public event EventHandler? Released;
 
     /// <inheritdoc />
-    public event EventHandler? OtherKeyDown;
+    public event EventHandler<int>? OtherKeyDown;
 
     /// <inheritdoc />
     public bool Start()
@@ -158,7 +158,7 @@ public sealed class PushToTalkHook : IHotkeySource, IKeyActivity
 
         if (Array.IndexOf(Keys, key) < 0)
         {
-            if (isDown) OtherKeyDown?.Invoke(this, EventArgs.Empty);
+            if (isDown) OtherKeyDown?.Invoke(this, key);
             return;
         }
 

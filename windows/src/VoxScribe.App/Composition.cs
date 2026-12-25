@@ -253,7 +253,7 @@ public sealed class Composition : IAsyncDisposable
             if (hotkey is DoubleTapHotkey { Inner: IKeyActivity activity })
             {
                 var typing = engine;
-                activity.OtherKeyDown += (_, _) => typing.KeyTyped();
+                activity.OtherKeyDown += (_, key) => typing.KeyTyped(key);
             }
 
             engine.ExpandSnippet = spoken => Snippets.Expand(settings.Data.Snippets, spoken);

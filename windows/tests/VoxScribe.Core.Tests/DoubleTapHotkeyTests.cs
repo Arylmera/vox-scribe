@@ -94,10 +94,10 @@ public sealed class DoubleTapHotkeyTests : IDisposable
     {
         public event EventHandler? Pressed;
         public event EventHandler? Released;
-        public event EventHandler? OtherKeyDown;
+        public event EventHandler<int>? OtherKeyDown;
         public void Down() => Pressed?.Invoke(this, EventArgs.Empty);
         public void Up() => Released?.Invoke(this, EventArgs.Empty);
-        public void Other() => OtherKeyDown?.Invoke(this, EventArgs.Empty);
+        public void Other() => OtherKeyDown?.Invoke(this, 0x41);
         public bool Start() => true;
         public void StopListening() { }
         public void Dispose() { }

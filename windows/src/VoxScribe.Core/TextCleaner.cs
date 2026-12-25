@@ -171,22 +171,16 @@ public sealed class TextCleaner
         var written = SpokenText.Read(trimmed);
 
         // A number is right or wrong, there is no 60 % of it. None may appear that was not said.
-        var saidNumbers = SpokenText.Numbers(said);
-        if (written.Any(t => t.IsNumber && !saidNumbers.Contains(t.Text))) return null;
+        if (SpokenText.AddsNumber(said, written)) return null;
 
         // "tu peux ajouter un test" answered with "oui, je peux…" shares nearly every word.
         if (SpokenText.AddsStance(said, written)) return null;
 
-        // "mardi, non, plutôt jeudi" → "jeudi" loses most of its words and is still right.
-        if (SpokenText.IsChangeOfMind(original, trimmed)) return trimmed;
-
-        // Otherwise none may go missing either, unless a change of mind explains it.
-        var writtenNumbers = SpokenText.Numbers(written);
-        if (!SpokenText.MayChangeMind(original) && said.Any(t => t.IsNumber && !writtenNumbers.Contains(t.Text)
-            && !writtenNumbers.Any(n => n.Length > t.Text.Length && n.Contains(t.Text, StringComparison.Ordinal))))
-            return null;
-
-        if (SpokenText.DropsNegation(said, written)) return null;
+        // "mardi, non, plutôt jeudi" → "jeudi" loses most of its words and is still right. It is
+        // the only way a number or a negation may go.
+        if (SpokenText.IsChangeOfMind(said, written)) return trimmed;
+        if (SpokenText.DropsNumber(said, written, trimmed)) return null;
+        if (SpokenText.ChangesNegation(said, written)) return null;
 
         // Bullets and numbering add a few characters per line; a false start removes some.
         // Beyond this the model is answering or padding, not laying out.

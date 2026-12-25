@@ -20,6 +20,21 @@ public sealed class SpokenTextTests
     [InlineData("twenty five percent of users", "25% of users.")]
     [InlineData("on est en vingt vingt six", "On est en 2026.")]
     [InlineData("le premier et le troisième", "Le 1er et le 3e.")]
+    [InlineData("il faut deux millions d'euros pour le projet", "Il faut 2 millions d'euros pour le projet.")]
+    [InlineData("il faut trois virgule cinq millions", "Il faut 3,5 millions.")]
+    [InlineData("rendez vous à trois heures et demie devant la gare", "Rendez-vous à 3h30 devant la gare.")]
+    [InlineData("on mange à midi et quart", "On mange à 12h15.")]
+    [InlineData("le quatrième test échoue encore", "Le 4e test échoue encore.")]
+    [InlineData("we ship on the fourth of july", "We ship on the 4th of July.")]
+    [InlineData("the twenty first of march", "The 21st of March.")]
+    [InlineData("le vingt et unième test échoue", "Le 21e test échoue.")]
+    [InlineData("la réunion est à huit heures zéro cinq", "La réunion est à 8h05.")]
+    [InlineData("appelle le zéro six douze trente quatre", "Appelle le 06 12 34.")]
+    [InlineData("un installer les outils deux lancer le serveur trois vérifier les journaux",
+        "1. Installer les outils\n2. Lancer le serveur\n3. Vérifier les journaux")]
+    [InlineData("we do not ship on friday", "We don't ship on Friday.")]
+    [InlineData("on part pas mardi non plutôt jeudi", "On part jeudi.")]
+    [InlineData("mets le timeout à trente secondes en fait non mets-le à soixante secondes", "Mets le timeout à 60 secondes.")]
     [InlineData("on se voit mardi non plutôt jeudi", "On se voit jeudi.")]
     [InlineData("Let's meet at 3, actually, make it 4", "Let's meet at 4.")]
     [InlineData("Thursday, no actually Wednesday", "Wednesday.")]
@@ -31,6 +46,10 @@ public sealed class SpokenTextTests
     [InlineData("le budget est de vingt cinq mille euros", "Le budget est de 52 000 €.")]
     [InlineData("on se voit jeudi avec toute l'équipe", "On se voit jeudi 12 avec toute l'équipe.")]
     [InlineData("le code de la porte est 4821 9932 pour ce soir", "Le code de la porte est 4821 pour ce soir.")]
+    [InlineData("installe la version 1.5 du paquet", "Installe la version 15 du paquet.")]
+    [InlineData("ça coûte 1,5 euro par mois", "Ça coûte 15 euros par mois.")]
+    [InlineData("il fait 5 degrés dehors", "Il fait -5 degrés dehors.")]
+    [InlineData("commande 5 vis et 25 boulons", "Commande des vis et 25 boulons.")]
     [InlineData("on se voit à 14 heures avec toute l'équipe", "On se voit à 15 heures avec toute l'équipe.")]
     public void A_wrong_number_is_refused(string spoken, string wrong) =>
         TextCleaner.Vet(spoken, wrong).ShouldBeNull();
@@ -54,6 +73,17 @@ public sealed class SpokenTextTests
     // Both came out of the real model: a question answered, and a meaning turned round.
     [InlineData("est-ce que tu peux ajouter un test pour ce cas", "Oui, je peux ajouter un test pour ce cas.")]
     [InlineData("non je pense que c'est une mauvaise idée", "Non, je pense que ce n'est pas une mauvaise idée.")]
+    [InlineData("non il ne faut pas supprimer la base", "Il faut supprimer la base.")]
+    [InlineData("no we should not delete the database", "We should delete the database.")]
+    [InlineData("enfin ce serveur n'est pas prêt pour la production", "Ce serveur est prêt pour la production.")]
+    [InlineData("attends ne supprime pas la branche principale avant la release", "Supprime la branche principale avant la release.")]
+    [InlineData("no the tests for the payment module are failing and we need to fix them before friday", "We need to fix them before Friday.")]
+    [InlineData("je ne veux pas de ce bouton non merci", "Je ne veux pas de ce bouton. Merci.")]
+    [InlineData("we don't ship on friday", "We ship on Friday.")]
+    [InlineData("we can't merge this before the release", "We can merge this before the release.")]
+    [InlineData("il ne faut plus déployer le vendredi", "Il faut déployer le vendredi.")]
+    [InlineData("il n'y a aucun problème avec le build", "Il y a un problème avec le build.")]
+    [InlineData("je ne peux pas venir mais ce n'est pas grave", "Je peux venir mais ce n'est pas grave.")]
     [InlineData("ce fichier ne doit pas être modifié avant la release", "Ce fichier doit être modifié avant la release.")]
     public void A_repair_that_answers_or_flips_the_meaning_is_refused(string spoken, string wrong) =>
         TextCleaner.Vet(spoken, wrong).ShouldBeNull();
@@ -89,6 +119,12 @@ public sealed class AutoCleanupTests
     [InlineData("Il y a deux problèmes.")]
     [InlineData("En fait c'est plutôt simple.")]
     [InlineData("On passe à 25 % en 2026.")]
+    [InlineData("Ben est arrivé.")]
+    [InlineData("He works in ER now.")]
+    [InlineData("I had had enough.")]
+    [InlineData("C'est très très bien.")]
+    [InlineData("That's what I mean.")]
+    [InlineData("Non, non, ça va.")]
     public void Left_as_it_was_heard(string spoken) => SpokenText.NeedsCleanup(spoken).ShouldBeFalse();
 
     private static async Task<(string Typed, int Calls, bool Badge)> DictateAsync(

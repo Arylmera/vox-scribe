@@ -188,10 +188,11 @@ public sealed class UiAutomationInsertionPoint : IInsertionPoint
     }
 
     /// <inheritdoc />
-    public async ValueTask<InsertionTarget?> InspectAsync(CancellationToken cancellationToken)
+    public async ValueTask<InsertionTarget?> InspectAsync(bool readText, CancellationToken cancellationToken)
     {
         var window = GetForegroundWindow();
         if (window == IntPtr.Zero) return null;
+        if (!readText) return new InsertionTarget(window, null, Outranks(window));
 
         var work = Task.Run(TextBefore, cancellationToken);
         var finished = await Task.WhenAny(work, Task.Delay(Timeout, cancellationToken)).ConfigureAwait(false);

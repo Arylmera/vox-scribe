@@ -101,8 +101,10 @@ public sealed record InsertionTarget(long Window, string? TextBefore, bool Eleva
 /// <summary>Looks at the focused control just before text is typed into it.</summary>
 public interface IInsertionPoint
 {
-    /// <summary>Describes the focused control, or null when it could not be read in time.</summary>
-    ValueTask<InsertionTarget?> InspectAsync(CancellationToken cancellationToken);
+    /// <summary>Describes the focused control, or null when nothing has focus.</summary>
+    /// <param name="readText">Whether to read the text before the caret; false leaves it alone.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    ValueTask<InsertionTarget?> InspectAsync(bool readText, CancellationToken cancellationToken);
 }
 
 /// <summary>Presses or releases one key system-wide.</summary>
@@ -204,8 +206,8 @@ public interface IAudioPlayer
 /// <summary>A hook that can also tell when a key outside its own shortcut goes down.</summary>
 public interface IKeyActivity
 {
-    /// <summary>Raised for every key that is not part of the shortcut.</summary>
-    event EventHandler? OtherKeyDown;
+    /// <summary>Raised with the virtual-key code of every key that is not part of the shortcut.</summary>
+    event EventHandler<int>? OtherKeyDown;
 }
 
 /// <summary>Decodes an audio file from disk.</summary>
