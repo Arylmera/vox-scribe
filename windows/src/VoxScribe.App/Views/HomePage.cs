@@ -427,14 +427,7 @@ internal sealed class HomePage : UserControl
             Margin = new Thickness(0, Tokens.Space.Base, 0, 0),
         };
 
-        (string Label, int[]? Keys)[] chords =
-        [
-            ("Raw", data.ResolvedPushToTalkKeys),
-            ("Cleanup", data.CleanupPushToTalkKeys),
-            ("Undo", data.UndoKeys),
-            ("Command", data.CommandKeys),
-        ];
-        foreach (var (label, keys) in chords)
+        foreach (var slot in new[] { ShortcutSlot.Raw, ShortcutSlot.Cleanup, ShortcutSlot.Undo, ShortcutSlot.Command })
         {
             footer.Children.Add(new TextBlock
             {
@@ -442,8 +435,8 @@ internal sealed class HomePage : UserControl
                 FontSize = Tokens.Fonts.Label,
                 Inlines = new InlineCollection
                 {
-                    new Run(Shell.Caps(label) + " ") { Foreground = Tokens.Brushes.InkSecondary },
-                    new Run(Shell.Caps(Panels.Chord(keys))) { Foreground = Tokens.Brushes.Ink, FontWeight = FontWeight.Medium },
+                    new Run(Shell.Caps(slot.ToString()) + " ") { Foreground = Tokens.Brushes.InkSecondary },
+                    new Run(Shell.Caps(Panels.Chord(data.Chord(slot)))) { Foreground = Tokens.Brushes.Ink, FontWeight = FontWeight.Medium },
                 },
             });
         }
