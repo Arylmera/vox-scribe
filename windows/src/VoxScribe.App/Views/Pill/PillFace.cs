@@ -30,12 +30,14 @@ internal enum PillPhase
 
 /// <summary>What becomes of the dictation in progress.</summary>
 /// <remarks>
-/// A face lists every value with no default arm: a mode added here fails the build until each
-/// face has its words. CS8524, the warning about values with no name, is off for that reason.
+/// Where a face has its own words for a mode, its switch lists every value with no default arm, so
+/// a mode added here fails the build there (CS8509; CS8524 is off for that). Orb, Mono and Glass's
+/// timer show the value's name, so renaming one changes what they display. Check
+/// <see cref="PillFace.CleanupTail"/> and <c>HudWindow.Mode</c> by hand.
 /// </remarks>
 internal enum PillMode
 {
-    /// <summary>Typed as heard.</summary>
+    /// <summary>Typed as heard, unless automatic cleanup repairs a phrase.</summary>
     Raw,
 
     /// <summary>Tidied, then typed.</summary>
