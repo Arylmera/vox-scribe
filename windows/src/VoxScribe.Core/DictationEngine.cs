@@ -991,18 +991,7 @@ public sealed class DictationEngine : IAsyncDisposable
         // Never faults: every segment task swallows its own failure.
         var segments = await Task.WhenAll(pending).ConfigureAwait(false);
 
-        if (segments.Any(s => s.Lost))
-        {
-            var samples = new float[pieces.Sum(p => p.Length)];
-            var at = 0;
-            foreach (var piece in pieces)
-            {
-                piece.CopyTo(samples.AsMemory(at));
-                at += piece.Length;
-            }
-
-            Failed?.Invoke(this, new FailedDictation(releasedAt, samples));
-        }
+        if (segments.Any(s => s.Lost)) ReportLostAudio(pieces, releasedAt);
 
         var spoken = segments.Where(s => s.Text.Length > 0).ToArray();
         if (spoken.Length == 0)
@@ -1109,6 +1098,20 @@ public sealed class DictationEngine : IAsyncDisposable
         await RestoreAnchorAsync().ConfigureAwait(false);
 
         await TypeFirstAsync(text, verbatim: snippet is not null).ConfigureAwait(false);
+    }
+
+    /// <summary>Hands over the whole recording, not only the lost phrase, so a retry reads it as one dictation.</summary>
+    private void ReportLostAudio(List<ReadOnlyMemory<float>> pieces, DateTimeOffset releasedAt)
+    {
+        var samples = new float[pieces.Sum(p => p.Length)];
+        var at = 0;
+        foreach (var piece in pieces)
+        {
+            piece.CopyTo(samples.AsMemory(at));
+            at += piece.Length;
+        }
+
+        Failed?.Invoke(this, new FailedDictation(releasedAt, samples));
     }
 
     /// <summary>
