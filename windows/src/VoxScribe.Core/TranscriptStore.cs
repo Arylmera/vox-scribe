@@ -43,6 +43,24 @@ public sealed record TranscriptRecord
     /// older line, which read exactly the same before this existed.
     /// </summary>
     public bool? Edited { get; init; }
+
+    /// <summary>The line the history keeps for a finished dictation.</summary>
+    public static TranscriptRecord From(DictationResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return new TranscriptRecord
+        {
+            At = result.At,
+            AudioSeconds = result.AudioDuration.TotalSeconds,
+            ProcessingSeconds = result.ProcessingTime.TotalSeconds,
+            Text = result.Text,
+            Corrections = result.Corrections.Count > 0 ? result.Corrections : null,
+            RawText = result.RawText,
+            CleanupSeconds = result.CleanupTime?.TotalSeconds,
+            CleanupFailed = result.CleanupFailed,
+            Edited = result.Edited ? true : null,
+        };
+    }
 }
 
 /// <summary>

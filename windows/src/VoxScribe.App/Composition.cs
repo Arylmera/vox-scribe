@@ -357,20 +357,7 @@ public sealed class Composition : IAsyncDisposable
 
             engine.Completed += (_, result) =>
             {
-                if (!settings.Data.KeepHistory) return;
-
-                transcripts.Add(new TranscriptRecord
-                {
-                    At = result.At,
-                    AudioSeconds = result.AudioDuration.TotalSeconds,
-                    ProcessingSeconds = result.ProcessingTime.TotalSeconds,
-                    Text = result.Text,
-                    Corrections = result.Corrections.Count > 0 ? result.Corrections : null,
-                    RawText = result.RawText,
-                    CleanupSeconds = result.CleanupTime?.TotalSeconds,
-                    CleanupFailed = result.CleanupFailed,
-                    Edited = result.Edited ? true : null,
-                });
+                if (settings.Data.KeepHistory) transcripts.Add(TranscriptRecord.From(result));
             };
         }
 
