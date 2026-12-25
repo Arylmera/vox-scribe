@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace VoxScribe.Core;
@@ -15,20 +14,14 @@ namespace VoxScribe.Core;
 /// </remarks>
 /// <param name="clean">The repair pass. It never throws.</param>
 /// <param name="changed">Called after each repair, one at a time. The next repair waits for it.</param>
-/// <param name="giveUpAfter">
-/// A repair that fails after this long means nobody answers: the rest stays as heard, or every
-/// phrase would wait for its own timeout. 4 seconds when null.
-/// </param>
 public sealed class RollingCleanup(
-    Func<string, CancellationToken, Task<CleanupOutcome>> clean, Func<Task>? changed = null, TimeSpan? giveUpAfter = null)
+    Func<string, CancellationToken, Task<CleanupOutcome>> clean, Func<Task>? changed = null)
 {
-    private readonly TimeSpan _giveUpAfter = giveUpAfter ?? TimeSpan.FromSeconds(4);
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private bool _gaveUp;
 
-    // The end of a sentence that is not the end of the text.
+    // The end of a sentence that is not the end of the text. The point of "2. " in a list is not one.
     private static readonly Regex SentenceEnd = new(
-        @"[.!?…][""»”)]*\s+(?=\S)|\n(?=\S)", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        @"(?<!^[ \t]*\d+)[.!?…][""»”)]*\s+(?=\S)|\n(?=\S)", RegexOptions.CultureInvariant | RegexOptions.Multiline, TimeSpan.FromMilliseconds(100));
 
     private readonly Lock _lock = new();
     private string _settled = string.Empty;
@@ -61,7 +54,13 @@ public sealed class RollingCleanup(
     /// </summary>
     public bool Failed
     {
-        get { lock (_lock) return _settledRaw || _openRaw; }
+        get { lock (_lock) return _settledRaw || _openRaw || _waiting.Length > 0; }
+    }
+
+    /// <summary>Whether phrases are left because the model did not answer. The next phrase asks for them again.</summary>
+    public bool Unanswered
+    {
+        get { lock (_lock) return _waiting.Length > 0; }
     }
 
     /// <summary>Adds a phrase. Phrases that arrive during a repair go together into the next one.</summary>
@@ -102,45 +101,87 @@ public sealed class RollingCleanup(
                 input = Join(_heard, phrase);
             }
 
-            var startedAt = Stopwatch.GetTimestamp();
-            var repair = _gaveUp
-                ? Task.FromResult(new CleanupOutcome(input, Succeeded: false))
-                : clean(input, CancellationToken.None);
-            await Task.WhenAny(repair, _stopped.Task).ConfigureAwait(false);
-            if (_stopped.Task.IsCompleted) continue;
-
-            var outcome = await repair.ConfigureAwait(false);
-            _gaveUp |= !outcome.Succeeded && Stopwatch.GetElapsedTime(startedAt) >= _giveUpAfter;
-
+            var outcome = await AskAsync(input).ConfigureAwait(false);
             lock (_lock)
             {
-                _waiting = _waiting[phrase.Length..].TrimStart(' ');
-                _open = outcome.Succeeded ? outcome.Text : Join(_open, phrase);
-                _openRaw = !outcome.Succeeded;
+                // Without an answer the phrases stay in line for the next attempt. Not now: after
+                // release, each attempt would be one more timeout to wait for.
+                if (!outcome.Answered || _stopped.Task.IsCompleted)
+                {
+                    _working = false;
+                    return;
+                }
 
-                var cut = 0;
-                foreach (Match end in SentenceEnd.Matches(_open)) cut = end.Index + end.Length;
-                _settledRaw |= _openRaw && cut > 0;
-                _settled += _open[..cut];
-                _open = _open[cut..];
-                _heard = cut == 0 ? input : Heard(input, _open);
+                Take(phrase, input, outcome);
             }
 
-            if (changed is not null) await changed().ConfigureAwait(false);
+            try
+            {
+                if (changed is not null) await changed().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Showing the text must not stop the cleanup, nor lose the dictation.
+            }
         }
     }
 
-    /// <summary>The end of <paramref name="input"/> that became <paramref name="open"/>, or that text itself when it is not clear.</summary>
-    private static string Heard(string input, string open)
+    private async Task<CleanupOutcome> AskAsync(string input)
     {
-        foreach (var end in SentenceEnd.Matches(input).Reverse())
+        try
         {
-            var heard = input[(end.Index + end.Length)..];
-            if (TextCleaner.Vet(heard, open) is not null && TextCleaner.Vet(open, heard) is not null) return heard;
+            var repair = clean(input, CancellationToken.None);
+            await Task.WhenAny(repair, _stopped.Task).ConfigureAwait(false);
+            if (!_stopped.Task.IsCompleted) return await repair.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // It promises not to throw. If it does, the words are worth more than the reason.
+        }
+
+        return new CleanupOutcome(input, Succeeded: false, Answered: false);
+    }
+
+    /// <summary>Replaces the open sentence with the answer, and settles all but its last sentence.</summary>
+    private void Take(string phrase, string input, CleanupOutcome outcome)
+    {
+        var open = outcome.Succeeded ? outcome.Text : Join(_open, phrase);
+
+        // The repair trims a spoken line break, which the next phrase must still find.
+        if (input.EndsWith('\n') && !open.EndsWith('\n')) open += "\n";
+
+        var cut = 0;
+        foreach (Match end in SentenceEnd.Matches(open)) cut = end.Index + end.Length;
+
+        _heard = cut == 0 ? input : Heard(input, open[..cut], open[cut..]);
+        _waiting = _waiting[phrase.Length..].TrimStart(' ');
+        _openRaw = !outcome.Succeeded;
+        _settledRaw |= _openRaw && cut > 0;
+        _settled += open[..cut];
+        _open = open[cut..];
+    }
+
+    /// <summary>
+    /// What was heard after <paramref name="settled"/>, or <paramref name="open"/> itself when the
+    /// repair moved the sentence ends or changed the settled words.
+    /// </summary>
+    /// <remarks>
+    /// The settled words must be exactly the ones heard before the cut. Anything looser loses words
+    /// or says them twice, because the next repair replaces the open sentence.
+    /// </remarks>
+    private static string Heard(string input, string settled, string open)
+    {
+        var words = Words(settled);
+        foreach (Match end in SentenceEnd.Matches(input))
+        {
+            var at = end.Index + end.Length;
+            if (Words(input[..at]).SequenceEqual(words)) return input[at..];
         }
 
         return open;
     }
+
+    private static IEnumerable<string> Words(string text) => SpokenText.Read(text).Select(t => t.Text);
 
     private static string Join(string before, string after) =>
         before.Length == 0 || after.Length == 0 || char.IsWhiteSpace(before[^1]) ? before + after : before + " " + after;

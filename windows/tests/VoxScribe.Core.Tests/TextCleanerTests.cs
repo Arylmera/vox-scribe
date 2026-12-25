@@ -157,6 +157,6 @@ public class TextCleanerTests
 
         var outcome = await cleaner.TryCleanAsync("le build passe", CancellationToken.None);
 
-        outcome.ShouldBe(new CleanupOutcome("le build passe", Succeeded: false));
+        outcome.ShouldBe(new CleanupOutcome("le build passe", Succeeded: false, Answered: false));
     }
 }

@@ -996,9 +996,10 @@ public sealed class DictationEngine : IAsyncDisposable
             // Most phrases are done by now. What is left is the last one, however long the dictation.
             await rolling.FinishAsync().ConfigureAwait(false);
             cleanupFailed = rolling.Failed;
-            text = rolling.Text;
+            text = rolling.Failed ? rolling.Text : rolling.Text.TrimEnd();
 
-            if (spoken.Length > 1 && _cleanTyped == 0 && SpokenText.AsksForShape(beforeCleanup) && Cleanup is { } cleanup
+            if (spoken.Length > 1 && _cleanTyped == 0 && !rolling.Unanswered
+                && SpokenText.NeedsWholeLayout(beforeCleanup, text) && Cleanup is { } cleanup
                 && await cleanup(beforeCleanup, CancellationToken.None).ConfigureAwait(false) is { Succeeded: true } whole)
             {
                 cleanupFailed = false;

@@ -114,16 +114,116 @@ public sealed class RollingCleanupTests
     }
 
     [Fact]
-    public async Task A_model_that_does_not_answer_is_asked_once()
+    public async Task Words_joined_after_a_finished_sentence_are_kept()
     {
         var asked = new List<string>();
-        var rolling = new RollingCleanup(Model(asked), giveUpAfter: TimeSpan.Zero);
+        var rolling = new RollingCleanup(Model(asked,
+            ("Il fait beau. Il faut absolument. Prévenir euh toute l'équipe demain matin.",
+                "Il fait beau. Il faut absolument prévenir toute l'équipe demain matin."),
+            ("Il faut absolument. Prévenir euh toute l'équipe demain matin. Avant la réunion.",
+                "Il faut absolument prévenir toute l'équipe demain matin avant la réunion.")));
 
-        await SayAsync(rolling, "un", "deux", "trois");
+        await SayAsync(rolling, "Il fait beau. Il faut absolument. Prévenir euh toute l'équipe demain matin.", "Avant la réunion.");
+
+        rolling.Text.ShouldBe("Il fait beau. Il faut absolument prévenir toute l'équipe demain matin avant la réunion.");
+    }
+
+    [Fact]
+    public async Task A_sentence_the_model_cut_in_two_is_not_said_twice()
+    {
+        var asked = new List<string>();
+        var rolling = new RollingCleanup(Model(asked,
+            ("C'est fini. On est partis et il fait vraiment beau maintenant.", "C'est fini. On est partis. Il fait vraiment beau maintenant."),
+            ("Il fait vraiment beau maintenant. Tout va bien.", "Il fait vraiment beau maintenant. Tout va bien.")));
+
+        await SayAsync(rolling, "C'est fini. On est partis et il fait vraiment beau maintenant.", "Tout va bien.");
+
+        rolling.Text.ShouldBe("C'est fini. On est partis. Il fait vraiment beau maintenant. Tout va bien.");
+    }
+
+    [Fact]
+    public async Task A_phrase_without_an_answer_is_asked_again_with_the_next_one()
+    {
+        var asked = new List<string>();
+        var rolling = new RollingCleanup((text, _) =>
+        {
+            asked.Add(text);
+            return Task.FromResult(asked.Count == 1
+                ? new CleanupOutcome(text, Succeeded: false, Answered: false)
+                : new CleanupOutcome("Un deux.", Succeeded: true));
+        });
+
+        await SayAsync(rolling, "un");
+        rolling.Unanswered.ShouldBeTrue();
+        rolling.Failed.ShouldBeTrue();
+        rolling.Text.ShouldBe("un");
+
+        await SayAsync(rolling, "deux");
+        asked.ShouldBe(["un", "un deux"]);
+        rolling.Text.ShouldBe("Un deux.");
+        rolling.Failed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_silent_model_is_waited_for_once_after_release()
+    {
+        var asked = new List<string>();
+        var first = new TaskCompletionSource<CleanupOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rolling = new RollingCleanup((text, _) =>
+        {
+            asked.Add(text);
+            return first.Task;
+        });
+
+        rolling.Add("un");
+        for (var i = 0; i < 1000 && asked.Count == 0; i++) await Task.Delay(1);
+        rolling.Add("deux");
+        first.SetResult(new CleanupOutcome("un", Succeeded: false, Answered: false));
+        await rolling.FinishAsync();
 
         asked.Count.ShouldBe(1);
-        rolling.Text.ShouldBe("un deux trois");
+        rolling.Text.ShouldBe("un deux");
+    }
+
+    [Fact]
+    public async Task A_repair_that_throws_leaves_the_words_as_heard()
+    {
+        var rolling = new RollingCleanup((_, _) => throw new InvalidOperationException());
+
+        await SayAsync(rolling, "un", "deux");
+
+        rolling.Text.ShouldBe("un deux");
         rolling.Failed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_display_that_throws_does_not_stop_the_cleanup()
+    {
+        var rolling = new RollingCleanup(Model([], ("un", "Un"), ("un deux", "Un deux")), () => throw new InvalidOperationException());
+
+        await SayAsync(rolling, "un", "deux");
+
+        rolling.Text.ShouldBe("Un deux");
+    }
+
+    [Fact]
+    public async Task A_spoken_line_break_survives_a_refused_phrase()
+    {
+        var rolling = new RollingCleanup(Model([], ("Bonjour Paul.\n", "Bonjour Paul.")));
+
+        await SayAsync(rolling, "Bonjour Paul.\n", "euh je viens.");
+
+        rolling.Text.ShouldBe("Bonjour Paul.\neuh je viens.");
+    }
+
+    [Fact]
+    public async Task The_number_of_a_list_item_does_not_end_a_sentence()
+    {
+        var rolling = new RollingCleanup(Model([], ("un lait deux pain", "1. Lait\n2. Pain")));
+
+        await SayAsync(rolling, "un lait deux pain");
+
+        rolling.Settled.ShouldBe("1. Lait\n");
     }
 
     [Fact]
@@ -243,6 +343,36 @@ public sealed class RollingCleanupTests
 
         asked[^1].ShouldBe("des pommes. des poires. en liste fin.");
         injector.Injected.ShouldBe(["- pommes\n- poires"]);
+    }
+
+    [Fact]
+    public async Task A_list_the_model_made_on_its_own_is_laid_out_from_the_whole_dictation()
+    {
+        var (_, injector, _) = await DictateAsync(["il faut du lait.", "des oeufs.", "et du pain fin."],
+            (text, _) => Task.FromResult(new CleanupOutcome(text switch
+            {
+                "il faut du lait. des oeufs." => "Il faut :\n- du lait\n- des oeufs",
+                "il faut du lait. des oeufs. et du pain fin." => "Il faut :\n- du lait\n- des oeufs\n- du pain fin",
+                _ => text,
+            }, true)));
+
+        injector.Injected.ShouldBe(["Il faut :\n- du lait\n- des oeufs\n- du pain fin"]);
+    }
+
+    [Fact]
+    public async Task A_silent_model_is_not_asked_for_the_layout()
+    {
+        var asked = new List<string>();
+        var (_, injector, result) = await DictateAsync(["des pommes.", "en liste fin."],
+            (text, _) =>
+            {
+                asked.Add(text);
+                return Task.FromResult(new CleanupOutcome(text, Succeeded: false, Answered: false));
+            });
+
+        asked.ShouldBe(["des pommes.", "des pommes. en liste fin."]);
+        injector.Injected.ShouldBe(["des pommes. en liste fin."]);
+        result!.CleanupFailed.ShouldBe(true);
     }
 
     [Theory]

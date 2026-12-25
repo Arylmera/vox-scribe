@@ -112,8 +112,13 @@ public static class SpokenText
         @"(?<![\p{L}])(listes?|lists?|puces|bullets?|numérotée?s?|numbered|premièrement|deuxièmement|firstly|secondly)(?![\p{L}])",
         Options, MatchTimeout);
 
-    /// <summary>Whether the layout depends on the whole dictation: a list was asked for, or counted out.</summary>
-    public static bool AsksForShape(string text) => Shape.IsMatch(text);
+    /// <summary>
+    /// Whether the layout depends on the whole dictation: a list was asked for or counted out in
+    /// <paramref name="heard"/>, or the model made one in <paramref name="clean"/>.
+    /// </summary>
+    public static bool NeedsWholeLayout(string heard, string clean) => Shape.IsMatch(heard) || ListLine.IsMatch(clean);
+
+    private static readonly Regex ListLine = new(@"^[ \t]*(\d+[.)]|[-*•])[ \t]", Options | RegexOptions.Multiline, MatchTimeout);
 
     /// <summary>A repeated word, minus the pairs that are ordinary grammar.</summary>
     private static readonly Regex Stutter = new(

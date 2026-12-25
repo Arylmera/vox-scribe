@@ -5,7 +5,8 @@ namespace VoxScribe.Core;
 /// <summary>What a cleanup pass produced, and whether the model's text was actually used.</summary>
 /// <param name="Text">The text to type: the repair, or the original on any failure.</param>
 /// <param name="Succeeded">False when it fell back to the original (timeout, error, rejected answer).</param>
-public sealed record CleanupOutcome(string Text, bool Succeeded);
+/// <param name="Answered">False when the model could not be asked, or did not answer in time.</param>
+public sealed record CleanupOutcome(string Text, bool Succeeded, bool Answered = true);
 
 /// <summary>
 /// Repairs a raw transcript through an OpenAI-compatible chat endpoint — punctuation,
@@ -121,7 +122,7 @@ public sealed class TextCleaner
         if (reply.Failure is { } failure)
         {
             _onFailure?.Invoke($"Cleanup skipped — {failure}");
-            return new CleanupOutcome(text, Succeeded: false);
+            return new CleanupOutcome(text, Succeeded: false, Answered: false);
         }
 
         return Vet(text, reply.Content) is { } repaired
