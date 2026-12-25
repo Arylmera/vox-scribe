@@ -99,6 +99,20 @@ public sealed class FailedDictationsTests : IDisposable
         reopened.Count.ShouldBe(0);
     }
 
+    /// <summary>As while dictating: dictionary, spoken punctuation, one space between phrases and none after a new line.</summary>
+    [Fact]
+    public async Task A_long_recording_is_corrected_and_joined_like_a_dictation()
+    {
+        var recording = new RecordingTranscription(
+            new ScriptedTranscriber(" first à la ligne ", "", "cloud code virgule second", "third"),
+            () => [DictionaryEntry.Correction("cloud code", "Claude Code")], () => true);
+
+        var record = await recording.TranscribeAsync(DateTimeOffset.UnixEpoch, Tone(200), CancellationToken.None);
+
+        record.ShouldNotBeNull().Text.ShouldBe("first\nClaude Code, second third");
+        record.Corrections.ShouldHaveSingleItem().To.ShouldBe("Claude Code");
+    }
+
     [Fact]
     public async Task A_retry_that_fails_again_keeps_the_audio()
     {
