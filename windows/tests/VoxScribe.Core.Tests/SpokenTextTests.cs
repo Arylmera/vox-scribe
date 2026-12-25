@@ -1,4 +1,5 @@
 using VoxScribe.Core;
+using VoxScribe.Testing;
 using Shouldly;
 using Xunit;
 
@@ -61,4 +62,78 @@ public sealed class SpokenTextTests
     public void A_numbered_list_is_layout_not_numbers() =>
         TextCleaner.Vet("d'abord installer les dépendances ensuite lancer le serveur",
             "1. Installer les dépendances\n2. Lancer le serveur").ShouldNotBeNull();
+}
+
+/// <summary>Automatic cleanup: a fixed rule decides which raw dictations are worth a model call.</summary>
+public sealed class AutoCleanupTests
+{
+    [Theory]
+    [InlineData("euh on se voit jeudi")]
+    [InlineData("um the build passes")]
+    [InlineData("on se voit mardi non plutôt jeudi")]
+    [InlineData("on se voit mardi, non, jeudi")]
+    [InlineData("la réunion, enfin non, le point")]
+    [InlineData("let's meet at 3, actually, make it 4")]
+    [InlineData("send it to Bob, no wait, Alice")]
+    [InlineData("le budget est de vingt cinq mille euros")]
+    [InlineData("il en reste vingt et un")]
+    [InlineData("dix pour cent des tests")]
+    [InlineData("il faut il faut que que ça marche")]
+    public void Worth_a_model_call(string spoken) => SpokenText.NeedsCleanup(spoken).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("Le build passe, on peut publier.")]
+    [InlineData("Non, je ne pense pas.")]
+    [InlineData("I actually enjoyed the movie.")]
+    [InlineData("Nous nous voyons jeudi, vous vous souvenez ?")]
+    [InlineData("Il y a deux problèmes.")]
+    [InlineData("En fait c'est plutôt simple.")]
+    [InlineData("On passe à 25 % en 2026.")]
+    public void Left_as_it_was_heard(string spoken) => SpokenText.NeedsCleanup(spoken).ShouldBeFalse();
+
+    private static async Task<(string Typed, int Calls, bool Badge)> DictateAsync(
+        string spoken, bool auto, bool incremental = false, bool endpoint = true)
+    {
+        var hotkey = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        await using var engine = new DictationEngine(
+            FakeAudioCapture.Tone(1.0), hotkey, new FakeTranscriber(spoken), injector, () => [], new FakeClock())
+        {
+            AutoCleanup = auto,
+            IncrementalInjection = incremental,
+        };
+        var calls = 0;
+        var badge = false;
+        if (endpoint)
+        {
+            engine.Cleanup = (_, _) =>
+            {
+                calls++;
+                badge = engine.CleaningThisUtterance;
+                return Task.FromResult(new CleanupOutcome("tidied", Succeeded: true));
+            };
+        }
+
+        hotkey.Press();
+        for (var i = 0; i < 300 && engine.State != DictationState.Recording; i++) await Task.Delay(1);
+        for (var i = 0; i < 300 && engine.Level == 0; i++) await Task.Delay(1);
+        hotkey.Release();
+        for (var i = 0; i < 300 && engine.State != DictationState.Idle; i++) await Task.Delay(1);
+        return (string.Concat(injector.Injected), calls, badge);
+    }
+
+    [Fact]
+    public async Task A_messy_raw_dictation_is_tidied_and_the_badge_says_so() =>
+        (await DictateAsync("euh on se voit jeudi", auto: true)).ShouldBe(("tidied", 1, true));
+
+    [Fact]
+    public async Task A_clean_one_never_reaches_the_model() =>
+        (await DictateAsync("on se voit jeudi", auto: true)).ShouldBe(("on se voit jeudi", 0, false));
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]    // already typed phrase by phrase: too late to repair
+    [InlineData(true, false, false)]
+    public async Task Raw_stays_raw_when_off_incremental_or_without_an_endpoint(bool auto, bool incremental, bool endpoint) =>
+        (await DictateAsync("euh on se voit jeudi", auto, incremental, endpoint)).ShouldBe(("euh on se voit jeudi", 0, false));
 }

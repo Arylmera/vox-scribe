@@ -71,6 +71,44 @@ public static class SpokenText
         "oui", "non", "yes", "no", "je", "tu", "nous", "vous", "i", "you", "we",
     };
 
+    /// <summary>
+    /// The change of mind said outright. Narrow, unlike <see cref="Marker"/>: this one costs a model
+    /// call, and "non" or "actually" alone usually corrects nothing.
+    /// </summary>
+    private static readonly Regex SaidOutright = new(
+        @"(?<![\p{L}\p{N}])(non,?[ ](plut[oô]t|pardon|attends|en fait)|(enfin|en fait|ah),?[ ]non|ou plut[oô]t|"
+        + @"je veux dire|no,?[ ](wait|actually|sorry|make)|i mean|scratch that|never mind)(?![\p{L}\p{N}])"
+        + @"|,[ ](non|no|actually|pardon|sorry),[ ]",
+        Options, MatchTimeout);
+
+    /// <summary>"nous nous" and "vous vous" are grammar, not a stutter.</summary>
+    private static readonly Regex Stutter = new(
+        @"(?<![\p{L}\p{N}])(?!nous |vous )(\p{L}{2,}) \1(?![\p{L}\p{N}])", Options, MatchTimeout);
+
+    private static readonly Regex PercentInWords = new(@"(?<![\p{L}])(pour cent|per ?cent)(?![\p{L}])", Options, MatchTimeout);
+
+    /// <summary>
+    /// Whether a raw dictation holds something a cleanup would fix: a filler, a stutter, a change of
+    /// mind, or a number spelled out. A fixed rule, so a clean dictation costs nothing.
+    /// </summary>
+    public static bool NeedsCleanup(string text)
+    {
+        var plain = text.Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        if (SaidOutright.IsMatch(plain) || Stutter.IsMatch(plain) || PercentInWords.IsMatch(plain)) return true;
+
+        var words = WordOrNumber.Matches(plain).Select(m => m.Value).ToArray();
+        if (words.Any(Fillers.Contains)) return true;
+
+        static bool Spelled(string word) => Small.ContainsKey(word) || Scales.ContainsKey(word);
+        for (var i = 1; i < words.Length; i++)
+        {
+            var before = words[i - 1] is "et" or "and" && i > 1 ? words[i - 2] : words[i - 1];
+            if (Spelled(words[i]) && Spelled(before)) return true;
+        }
+
+        return false;
+    }
+
     /// <summary>The most words one change of mind may remove, its own marker included.</summary>
     private const int MaxRemovedPerMarker = 10;
 

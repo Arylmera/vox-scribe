@@ -108,6 +108,12 @@ public sealed record SettingsData
     public bool AnchorFocus { get; set; } = true;
 
     /// <summary>
+    /// Whether the raw shortcut also cleans up, only when a fixed rule finds a filler, a stutter, a
+    /// spoken correction or a number in words. Off: raw means as heard.
+    /// </summary>
+    public bool AutoCleanup { get; init; }
+
+    /// <summary>
     /// Whether a dictation continues the text in front of the caret, with a space where one belongs.
     /// The few characters read for it stay on this PC.
     /// </summary>

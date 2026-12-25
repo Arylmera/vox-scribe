@@ -620,8 +620,14 @@ public sealed class DictationEngine : IAsyncDisposable
     public Func<string, CancellationToken, Task<CleanupOutcome>>? Cleanup { get; set; }
 
     /// <summary>
-    /// True when the utterance being recorded was started by the cleanup shortcut, and must
-    /// therefore go through <see cref="Cleanup"/> before it is typed.
+    /// Whether a raw dictation goes through <see cref="Cleanup"/> on its own when
+    /// <see cref="SpokenText.NeedsCleanup"/> finds something to fix. Off by default: raw means as heard.
+    /// </summary>
+    public bool AutoCleanup { get; set; }
+
+    /// <summary>
+    /// True when the utterance being recorded was started by the cleanup shortcut, or picked by
+    /// <see cref="AutoCleanup"/> at release, and must therefore go through <see cref="Cleanup"/> before it is typed.
     /// </summary>
     /// <remarks>
     /// Set on press rather than read on release: the choice belongs to the key the user
@@ -874,6 +880,12 @@ public sealed class DictationEngine : IAsyncDisposable
         // A stored block goes out exactly as written, so the cleanup model never sees it.
         var snippet = ExpandSnippet?.Invoke(text);
         text = snippet ?? text;
+
+        // Decided on the words, so the badge turns to CLEAN only now. Never in incremental mode:
+        // the phrases are already in the target window.
+        if (AutoCleanup && snippet is null && _mode == UtteranceMode.Dictation && !InjectIncrementally
+            && Cleanup is not null && SpokenText.NeedsCleanup(text))
+            _cleanThisUtterance = true;
 
         // Before Completed, so the history keeps what was actually typed. Skipped in
         // incremental mode, where the phrases are already in the target window and there is

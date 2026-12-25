@@ -298,6 +298,7 @@ public sealed class Composition : IAsyncDisposable
                 live.SpokenPunctuation = settings.Data.SpokenPunctuation;
                 live.AnchorFocus = settings.Data.AnchorFocus;
                 live.SmartJoin = settings.Data.SmartJoin;
+                live.AutoCleanup = settings.Data.AutoCleanup;
                 live.CommandWindowTitle = settings.Data.CommandWindowTitle;
                 live.Cleanup = BuildCleanup();
                 live.Edit = BuildEdit();
