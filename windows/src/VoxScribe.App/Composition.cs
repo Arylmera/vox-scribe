@@ -73,14 +73,6 @@ public sealed class Composition : IAsyncDisposable
     public ITextInjector? Injector { get; }
 
     /// <summary>
-    /// Whether transcription is possible: a local model on disk, or a remote endpoint
-    /// configured — the missing-model banner is wrong on a machine that dictates remotely.
-    /// </summary>
-    public static bool IsModelInstalled =>
-        ParakeetTranscriber.Locate() is not null
-        || new AppSettings(AppSettings.DefaultPath).Data.SttEndpoint is { Length: > 0 };
-
-    /// <summary>
     /// Keys held by any of <paramref name="others"/> that strictly contains
     /// <paramref name="chord"/>, minus the chord itself — the keys whose being down means the
     /// user is reaching for the longer shortcut, not this one.

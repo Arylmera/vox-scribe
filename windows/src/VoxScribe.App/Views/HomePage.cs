@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
 using VoxScribe.Core;
+using VoxScribe.Speech;
 
 namespace VoxScribe.App.Views;
 
@@ -147,7 +148,7 @@ internal sealed class HomePage : UserControl
     {
         var model = data.SttEndpoint is { Length: > 0 }
             ? $"Remote · {data.SttModel}"
-            : _settings is null || Composition.IsModelInstalled ? "Parakeet · local" : "No speech model — see Settings";
+            : _settings is null || ParakeetTranscriber.Locate() is not null ? "Parakeet · local" : "No speech model — see Settings";
         var cleanup = data.CleanupEndpoint is { Length: > 0 } ? $"Cleanup via {data.CleanupModel}" : "Cleanup off";
         return Shell.Caps($"Ready · {model} · {cleanup} · Hold {Panels.Chord(data.ResolvedPushToTalkKeys)} to dictate");
     }
