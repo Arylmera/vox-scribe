@@ -32,7 +32,13 @@ public static class SpokenText
 
     /// <summary>Words written differently for the same thing.</summary>
     private static readonly Dictionary<string, string> Same = Pairs(
-        "euro=euros dollar=dollars heure=heures minus=moins");
+        "euro=euros dollar=dollars heure=heures minus=moins mètre=mètres degré=degrés kilo=kilos litre=litres");
+
+    /// <summary>Said between a number and its decimals: "deux mètres vingt", "trois euros cinquante".</summary>
+    private static readonly HashSet<string> Units = new(StringComparer.Ordinal)
+    {
+        "mètres", "m", "euros", "dollars", "degrés", "kilos", "litres",
+    };
 
     /// <summary>Ordinals no suffix rule finds. The others are their number plus "ième" or "th".</summary>
     private static readonly Dictionary<string, int> IrregularOrdinals = Values(
@@ -58,10 +64,12 @@ public static class SpokenText
         (new(@"(?<![\p{L}])can['’]?t(?![\p{L}])|(?<![\p{L}])cannot(?![\p{L}])", Options, MatchTimeout), "can not"),
         (new(@"(?<![\p{L}])won['’]t(?![\p{L}])", Options, MatchTimeout), "will not"),
         (new(@"n['’]t(?![\p{L}])", Options, MatchTimeout), " not"),
+        (new(@"(?<![\p{L}])t['’](?=(as|es|avais|étais|auras|aurais)(?![\p{L}]))", Options, MatchTimeout), "tu "),
         (new(@"(?<!après[ \-]|[\p{L}])midi(?![\p{L}])", Options, MatchTimeout), "12 heures"),
         (new(@"(?<![\p{L}])minuit(?![\p{L}])", Options, MatchTimeout), "0 heures"),
         (new(@"(?<=heures? )et demie?(?![\p{L}])|(?<![\p{L}])half past(?![\p{L}])", Options, MatchTimeout), "30"),
         (new(@"(?<=heures? )et quart(?![\p{L}])|(?<![\p{L}])quarter past(?![\p{L}])", Options, MatchTimeout), "15"),
+        (new(@"(?<=heures? )moins le quart(?![\p{L}])", Options, MatchTimeout), "moins 15"),
         (new(@"(?<![\p{L}\p{N}])-(?=\d)", Options, MatchTimeout), " moins "),
         (new(@"(?<=\d)[ .,\u00A0\u202F](?=\d{3}(?!\d))", Options, MatchTimeout), ""),
         (new(@"(?<=\d)(ère|ème|eme|er|re|nde|nd|st|rd|th|e)(?![\p{L}\p{N}])", Options, MatchTimeout), ""),
@@ -105,6 +113,18 @@ public static class SpokenText
         + @"je veux dire|no,?[ ](wait|actually|sorry|make)|i mean(?=,?[ ])|scratch that|never mind)(?![\p{L}\p{N}])"
         + @"|(?<!non|no),[ ](non|no|actually|pardon|sorry),[ ]",
         Options, MatchTimeout);
+
+    private static readonly Regex FirstWords = new(@"^\W*((euh|heu|hum|uh|um|ah|et|and)\W+)*", Options, MatchTimeout);
+
+    /// <summary>
+    /// Whether <paramref name="phrase"/> starts by taking back what came before it: "non, plutôt
+    /// lundi". Alone, it has nothing to correct.
+    /// </summary>
+    public static bool CorrectsWhatCameBefore(string phrase)
+    {
+        var start = FirstWords.Match(phrase).Length;
+        return SaidOutright.Match(phrase) is { Success: true } said && said.Index <= start;
+    }
 
     // The shape is asked for at the end, or runs from the first item to the last, so it needs the
     // whole dictation and not one sentence at a time.
@@ -196,6 +216,44 @@ public static class SpokenText
                 tokens.Add(new Token(
                     Ordinal(word) is { } rank ? Write(rank) : Same.GetValueOrDefault(word, word), IsNumber: false));
                 i++;
+            }
+        }
+
+        return Merged(tokens);
+    }
+
+    /// <summary>
+    /// Puts together what is said in pieces: "trois mètres virgule cinq" is 3.5 metres, and "huit
+    /// heures moins dix" is 7 hours 50. The written forms read the same, so both sides agree.
+    /// </summary>
+    private static List<Token> Merged(List<Token> tokens)
+    {
+        for (var i = 0; i + 2 < tokens.Count; i++)
+        {
+            if (!int.TryParse(tokens[i].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var whole)) continue;
+
+            var unit = tokens[i + 1].Text;
+            var link = tokens[i + 2].Text;
+            var last = i + 3 < tokens.Count ? tokens[i + 3].Text : "";
+            if (Units.Contains(unit))
+            {
+                var spelledOut = link is "virgule" or "point" or "comma";
+                var decimals = spelledOut ? last : link;
+
+                // "cinq euros deux" is not a price, but "trente-sept degrés deux" is a temperature.
+                if (decimals.Length == 0 || !decimals.All(char.IsAsciiDigit) || decimals == "0") continue;
+                if (!spelledOut && (decimals.Length > 2 || (decimals.Length == 1 && unit != "degrés"))) continue;
+
+                tokens[i] = new Token($"{tokens[i].Text}.{decimals}", IsNumber: true, tokens[i].Spelled);
+                tokens.RemoveRange(i + 2, spelledOut ? 2 : 1);
+            }
+            else if (unit == "heures" && link == "moins" && whole is 0 or > 1 and <= 24
+                && int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) && minutes is > 0 and < 60)
+            {
+                // Not "une heure": it may be 0h50 or 12h50.
+                tokens[i] = new Token(Write((whole + 23) % 24), IsNumber: true, tokens[i].Spelled);
+                tokens[i + 2] = new Token(Write(60 - minutes), IsNumber: true, tokens[i + 3].Spelled);
+                tokens.RemoveAt(i + 3);
             }
         }
 
@@ -302,6 +360,7 @@ public static class SpokenText
         for (var i = 1; i < tokens.Count; i++)
         {
             if (Year(tokens, i) is { } year) numbers.Add(year);
+            if (Version(tokens, i) is { } version) numbers.Add(version);
         }
 
         return numbers;
@@ -313,6 +372,21 @@ public static class SpokenText
         && tokens[i - 1] is { Spelled: true, Text.Length: 2 } century && tokens[i] is { Spelled: true, Text.Length: 2 } rest
             ? century.Text + rest.Text
             : null;
+
+    /// <summary>"deux un" for version 2.1: two numbers in a row, the second at <paramref name="i"/>, or null.</summary>
+    private static string? Version(IReadOnlyList<Token> tokens, int i) =>
+        i > 0 && i < tokens.Count && tokens[i - 1].Text.All(char.IsAsciiDigit) && tokens[i].Text.All(char.IsAsciiDigit)
+            ? tokens[i - 1].Text + "." + tokens[i].Text
+            : null;
+
+    /// <summary>Whether a "moins" in front of a number is gone: 5 degrees are not -5.</summary>
+    private static bool DropsMinus(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired)
+    {
+        static int Count(IReadOnlyList<Token> tokens) =>
+            tokens.Skip(1).Where((t, i) => char.IsAsciiDigit(t.Text[0]) && tokens[i].Text == "moins").Count();
+
+        return Count(repaired) < Count(spoken);
+    }
 
     /// <summary>Whether <paramref name="repaired"/> holds a number that was not said.</summary>
     public static bool AddsNumber(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired)
@@ -333,6 +407,8 @@ public static class SpokenText
     /// </summary>
     public static bool DropsNumber(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired, string repairedText)
     {
+        if (DropsMinus(spoken, repaired)) return true;
+
         var written = Numbers(repaired);
         var items = ListItem.Matches(repairedText).Select(m => (m.Groups[1].Value, m.Groups[2].Value.ToLowerInvariant())).ToHashSet();
 
@@ -344,6 +420,8 @@ public static class SpokenText
             if (repaired.Any(t => IsPadded(spoken[i], t.Text))) continue;
             if (Year(spoken, i) is { } ends && written.Contains(ends)) continue;
             if (Year(spoken, i + 1) is { } starts && written.Contains(starts)) continue;
+            if (Version(spoken, i) is { } minor && written.Contains(minor)) continue;
+            if (Version(spoken, i + 1) is { } major && written.Contains(major)) continue;
             return true;
         }
 
@@ -368,6 +446,10 @@ public static class SpokenText
         for (var i = 0; i < tokens.Count; i++)
         {
             var word = tokens[i].Text;
+
+            // "et non pas lui" says no once.
+            if (word == "non" && i + 1 < tokens.Count && tokens[i + 1].Text == "pas") continue;
+
             var no = Negations.Contains(word)
                 || (word is "plus" or "personne" && Enumerable.Range(1, 3).Any(back => i >= back && tokens[i - back].Text is "ne" or "n"))
                 // As the subject it comes first: "personne n'a", "personne d'autre ne".

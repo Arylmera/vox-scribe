@@ -30,6 +30,18 @@ public sealed class SpokenTextTests
     [InlineData("la version trois point zéro est sortie", "La version 3.0 est sortie.")]
     [InlineData("it costs three point five dollars", "It costs $3.50.")]
     [InlineData("installe la version un point dix", "Installe la version 1.10.")]
+    [InlineData("le mur fait trois mètres virgule cinq", "Le mur fait 3,5 mètres.")]
+    [InlineData("la table fait deux mètres vingt", "La table fait 2,20 m.")]
+    [InlineData("ça coûte trois euros cinquante", "Ça coûte 3,50 €.")]
+    [InlineData("il a trente sept degrés deux ce matin", "Il a 37,2 degrés ce matin.")]
+    [InlineData("installe la version deux un sur le serveur", "Installe la version 2.1 sur le serveur.")]
+    [InlineData("installe la version deux un dix neuf sur le serveur", "Installe la version 2.1.19 sur le serveur.")]
+    [InlineData("le train part à huit heures moins dix", "Le train part à 7h50.")]
+    [InlineData("le train part à huit heures moins dix", "Le train part à 8 heures moins 10.")]
+    [InlineData("on se retrouve à midi moins le quart", "On se retrouve à 11h45.")]
+    [InlineData("il fait moins cinq degrés dehors", "Il fait -5 °C dehors.")]
+    [InlineData("je veux celui de gauche et non pas celui de droite", "Je veux celui de gauche et pas celui de droite.")]
+    [InlineData("t'as vu le dernier message de Marie", "Tu as vu le dernier message de Marie ?")]
     [InlineData("il faut deux millions d'euros pour le projet", "Il faut 2 millions d'euros pour le projet.")]
     [InlineData("il faut trois virgule cinq millions", "Il faut 3,5 millions.")]
     [InlineData("rendez vous à trois heures et demie devant la gare", "Rendez-vous à 3h30 devant la gare.")]
@@ -60,6 +72,19 @@ public sealed class SpokenTextTests
     [InlineData("il faut acheter 2 serveurs et ensuite installer les outils", "1. Il faut acheter des serveurs\n2. Ensuite installer les outils")]
     [InlineData("installe la version un point dix", "Installe la version 1.1.")]
     [InlineData("il faut trois serveurs de plus", "Il faut 30 serveurs de plus.")]
+    [InlineData("le train part à huit heures moins dix", "Le train part à 8 h 10.")]
+    [InlineData("le train part à une heure moins dix", "Le train part à 1h10.")]
+    [InlineData("le train part à une heure moins dix", "Le train part à 0h50.")]
+    [InlineData("ça fait cinq euros deux cafés compris", "Ça fait 5,2 € cafés compris.")]
+    [InlineData("on se retrouve à midi moins le quart", "On se retrouve à 11h50.")]
+    [InlineData("on mange à midi et quart", "On mange à 12h25.")]
+    [InlineData("il fait moins cinq degrés dehors", "Il fait 5 degrés dehors.")]
+    [InlineData("le mur fait trois mètres virgule cinq", "Le mur fait 35 mètres.")]
+    [InlineData("le mur fait trois mètres virgule zéro cinq", "Le mur fait 3,5 mètres.")]
+    [InlineData("ça coûte trois euros cinquante", "Ça coûte 350 €.")]
+    [InlineData("ça coûte trois euros cinquante", "Ça coûte 3 €.")]
+    [InlineData("installe la version deux un sur le serveur", "Installe la version 1.2 sur le serveur.")]
+    [InlineData("installe la version deux un sur le serveur", "Installe la version 21 sur le serveur.")]
     [InlineData("installe la version trois point cinq", "Installe la version 3.57.")]
     [InlineData("il faut trois serveurs de plus", "Il faut 30.0 serveurs de plus.")]
     [InlineData("installe la version 1.5 du paquet", "Installe la version 15 du paquet.")]
@@ -109,6 +134,8 @@ public sealed class SpokenTextTests
     [InlineData("la réunion avec le client de Namur est confirmée pour demain plutôt prévois la salle", "Prévois la salle.")]
     [InlineData("je ne veux pas de ce bouton non merci", "Je ne veux pas de ce bouton. Merci.")]
     [InlineData("we don't ship on friday", "We ship on Friday.")]
+    [InlineData("je veux celui de gauche et non pas celui de droite", "Je veux celui de gauche et celui de droite.")]
+    [InlineData("je t'envoie le contrat demain matin", "Tu envoies le contrat demain matin.")]
     [InlineData("we can't merge this before the release", "We can merge this before the release.")]
     [InlineData("il ne faut plus déployer le vendredi", "Il faut déployer le vendredi.")]
     [InlineData("il n'y a aucun problème avec le build", "Il y a un problème avec le build.")]
@@ -156,6 +183,13 @@ public sealed class AutoCleanupTests
     [InlineData("Non, non, ça va.")]
     public void Left_as_it_was_heard(string spoken) => SpokenText.NeedsCleanup(spoken).ShouldBeFalse();
 
+    [Theory]
+    [InlineData("Euh non, plutôt lundi.", true)]
+    [InlineData("On livre vendredi, non, plutôt lundi.", false)]
+    [InlineData("On livre lundi.", false)]
+    public void Only_a_correction_at_the_start_is_about_the_words_before(string phrase, bool about) =>
+        SpokenText.CorrectsWhatCameBefore(phrase).ShouldBe(about);
+
     private static async Task<(string Typed, int Calls, bool Badge)> DictateAsync(
         string spoken, bool auto, bool incremental = false, bool endpoint = true)
     {
@@ -197,8 +231,9 @@ public sealed class AutoCleanupTests
 
     [Theory]
     [InlineData(false, false, true)]
-    [InlineData(true, true, true)]    // already typed phrase by phrase: too late to repair
+    [InlineData(false, true, true)]
     [InlineData(true, false, false)]
-    public async Task Raw_stays_raw_when_off_incremental_or_without_an_endpoint(bool auto, bool incremental, bool endpoint) =>
+    [InlineData(true, true, false)]
+    public async Task Raw_stays_raw_when_off_or_without_an_endpoint(bool auto, bool incremental, bool endpoint) =>
         (await DictateAsync("euh on se voit jeudi", auto, incremental, endpoint)).ShouldBe(("euh on se voit jeudi", 0, false));
 }
