@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.IO;
 using Avalonia.Controls.Documents;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using VoxScribe.Core;
 using Avalonia;
@@ -413,10 +414,10 @@ public sealed class SettingsPageTests : IDisposable
             EditKeys = [],
             OrcaKeys = [0x75],
         });
+        // Never shown: a page on screen looks up the real Orca chat.
         var page = new SettingsPage(settings, null, SettingsTab.Shortcuts);
-        new Window { Content = page }.Show();
 
-        string? Shown(string label) => page.GetVisualDescendants().OfType<StackPanel>()
+        string? Shown(string label) => page.GetLogicalDescendants().OfType<StackPanel>()
             .Single(p => p.Children is [Silkscreen s, TransportKey] && s.Text == label)
             .Children.OfType<TransportKey>().Single().Content as string;
 
