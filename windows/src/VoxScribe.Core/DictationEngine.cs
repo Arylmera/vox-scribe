@@ -728,11 +728,12 @@ public sealed class DictationEngine : IAsyncDisposable
     {
         // A model that did not answer holds up one phrase, not each one after it.
         if (!AutoCleanup || Cleanup is not { } cleanup || _mode != UtteranceMode.Dictation || _phrase is { Unanswered: true }
-            || !SpokenText.NeedsCleanup(phrase) || SpokenText.CorrectsWhatCameBefore(phrase)
-            || ExpandSnippet?.Invoke(_heard) is not null) return phrase;
+            || !SpokenText.NeedsCleanup(phrase) || ExpandSnippet?.Invoke(_heard) is not null) return phrase;
 
         var left = PhraseLimit - Stopwatch.GetElapsedTime(saidAt);
-        if (left <= TimeSpan.Zero)
+
+        // Less than a third is no fair chance: a miss would look like a dead model, and end cleanup for the dictation.
+        if (left < PhraseLimit / 3)
         {
             _phraseFailed = true;
             return phrase;
@@ -744,8 +745,9 @@ public sealed class DictationEngine : IAsyncDisposable
 
         cleaning.Add(phrase);
         await cleaning.FinishAsync().ConfigureAwait(false);
-        _phraseFailed = _phraseFailed is true || cleaning.Failed;
-        return cleaning.Text;
+        var hides = SpokenText.HidesACorrection(phrase, cleaning.Text);
+        _phraseFailed = _phraseFailed is true || cleaning.Failed || hides;
+        return hides ? phrase : cleaning.Text;
     }
 
     /// <summary>

@@ -33,6 +33,9 @@ public sealed class SpokenTextTests
     [InlineData("le mur fait trois mètres virgule cinq", "Le mur fait 3,5 mètres.")]
     [InlineData("la table fait deux mètres vingt", "La table fait 2,20 m.")]
     [InlineData("ça coûte trois euros cinquante", "Ça coûte 3,50 €.")]
+    [InlineData("il y a huit dix personnes dans la salle", "Il y a 8 - 10 personnes dans la salle.")]
+    [InlineData("ça coûte trois euros cinquante plus la livraison", "Ça coûte 3,50 € plus la livraison.")]
+    [InlineData("le train part à huit heures moins dix du matin", "Le train part à 7h50 du matin.")]
     [InlineData("il me faut deux trois jours pour finir le rapport", "Il me faut 2-3 jours pour finir le rapport.")]
     [InlineData("ça coûte trois euros cinquante le kilo", "Ça coûte 3,50 € le kilo.")]
     [InlineData("dix moins cinq égale cinq", "10 - 5 égale 5.")]
@@ -87,6 +90,13 @@ public sealed class SpokenTextTests
     [InlineData("le mur fait trois mètres virgule cinq", "Le mur fait 35 mètres.")]
     [InlineData("le mur fait trois mètres virgule zéro cinq", "Le mur fait 3,5 mètres.")]
     [InlineData("ça coûte trois euros cinquante", "Ça coûte 350 €.")]
+    [InlineData("je euh t'avais envoyé le contrat hier matin", "Tu avais envoyé le contrat hier matin.")]
+    [InlineData("j't'avais envoyé le contrat hier matin", "Tu avais envoyé le contrat hier matin.")]
+    [InlineData("tout est prêt et non pas besoin de relancer le serveur", "Tout est prêt et non, besoin de relancer le serveur.")]
+    [InlineData("cinq euros vingt et quelques personnes sont venues", "5,20 € et quelques personnes sont venues.")]
+    [InlineData("trois mètres virgule cinq personnes l'ont vu", "3,5 mètres, personnes l'ont vu.")]
+    [InlineData("à huit heures moins dix personnes sont en retard", "À 7h50, personnes sont en retard.")]
+    [InlineData("la version deux trois personnes l'utilisent", "La version 2.3, personnes l'utilisent.")]
     [InlineData("il me faut deux trois jours pour finir le rapport", "Il me faut 2,3 jours pour finir le rapport.")]
     [InlineData("on arrive dans cinq dix minutes", "On arrive dans 5,10 minutes.")]
     [InlineData("we need two three days", "We need 2.3 days.")]
@@ -200,19 +210,25 @@ public sealed class AutoCleanupTests
     public void Left_as_it_was_heard(string spoken) => SpokenText.NeedsCleanup(spoken).ShouldBeFalse();
 
     [Theory]
-    [InlineData("Euh non, plutôt lundi.", true)]
-    [InlineData("Bah non, plutôt lundi matin.", true)]
-    [InlineData("Non, non, plutôt lundi.", true)]
-    [InlineData("Mais non, plutôt lundi.", true)]
-    [InlineData("Donc non, plutôt lundi.", true)]
-    [InlineData("Hmm, non, plutôt lundi.", true)]
-    [InlineData("Oh no, wait, Monday.", true)]
-    [InlineData("Well, no, actually Monday.", true)]
-    [InlineData("Euh pardon, lundi.", true)]
-    [InlineData("On livre vendredi, non, plutôt lundi.", false)]
-    [InlineData("On livre lundi.", false)]
-    public void Only_a_correction_at_the_start_is_about_the_words_before(string phrase, bool about) =>
-        SpokenText.CorrectsWhatCameBefore(phrase).ShouldBe(about);
+    [InlineData("Euh non, plutôt lundi.", "Lundi.", true)]
+    [InlineData("Finalement non, plutôt lundi matin.", "Lundi matin.", true)]
+    [InlineData("Finalement non, plutôt lundi matin.", "Finalement, lundi matin.", true)]
+    [InlineData("Et puis non, plutôt lundi matin.", "Et puis lundi matin.", true)]
+    [InlineData("Du coup non, plutôt lundi matin.", "Du coup lundi matin.", true)]
+    [InlineData("Merci Paul, non, plutôt lundi.", "Merci Paul, lundi.", true)]
+    [InlineData("Okay no wait, Monday morning.", "Monday morning.", true)]
+    [InlineData("Euh pardon, lundi.", "Lundi.", true)]
+    [InlineData("Hé non, plutôt lundi.", "Lundi.", true)]
+    [InlineData("Paul franchement non, plutôt lundi.", "Paul, lundi.", true)]
+    [InlineData("Merci Paul, mais non, plutôt lundi.", "Merci Paul, lundi.", true)]
+    [InlineData("Franchement on livre lundi.", "On livre lundi.", false)]
+    [InlineData("Euh non, plutôt lundi.", "Non, plutôt lundi.", false)]
+    [InlineData("En fait, euh, on livre mardi.", "En fait, on livre mardi.", false)]
+    [InlineData("Non euh ça marche très bien.", "Non, ça marche très bien.", false)]
+    [InlineData("On livre vendredi, non, plutôt lundi.", "On livre lundi.", false)]
+    [InlineData("Euh on livre lundi.", "On livre lundi.", false)]
+    public void A_repair_must_not_hide_that_words_already_typed_were_taken_back(string phrase, string repaired, bool hides) =>
+        SpokenText.HidesACorrection(phrase, repaired).ShouldBe(hides);
 
     private static async Task<(string Typed, int Calls, bool Badge)> DictateAsync(
         string spoken, bool auto, bool incremental = false, bool endpoint = true)

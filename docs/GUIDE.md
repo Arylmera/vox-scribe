@@ -232,7 +232,7 @@ Stream Deck key or a script: `--dictate` and `--command` start, and a second cal
 **Glass.** Only what floats is glass: the sidebar, the settings tabs and the pill. Text sits on plain
 cards. On Windows 11 the main window lets the desktop tint through. The pill is clear but not
 blurred: Windows can only blur a whole rectangle. All of it turns solid when Windows transparency
-is off or a contrast theme is on.
+is off or a contrast theme is on; an open window follows at the next dictation.
 
 **Muting Discord while you dictate.** SHORTCUTS → *Mute voice chat while dictating* holds F24
 down for as long as the microphone records, on every shortcut, and lifts it when recording

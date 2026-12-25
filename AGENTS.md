@@ -61,8 +61,9 @@ sentence end. Each phrase is therefore cleaned with the last sentence *as heard*
 repair of an unfinished sentence drops its last words. Only settled sentences are typed in *as you
 speak* mode, because text in the target window is never taken back to be improved. Automatic cleanup
 of raw dictations works per phrase in that mode: a phrase is typed as it lands unless
-`SpokenText.NeedsCleanup` picks it, and then it waits `PhraseLimit` at most. After one call with no
-answer, the rest of that dictation is typed raw.
+`SpokenText.NeedsCleanup` picks it, and then it waits until `PhraseLimit` after it was said, so waits do
+not add up. `HidesACorrection` refuses a repair that drops the "non" of "non, plutôt lundi" when it
+took back words already typed. After one call with no answer, the rest of that dictation is typed raw.
 `WarmCleanup` sends one token at press: after hours of rest the owner's server needs 4 to 6 seconds
 to load the model. A dictation that asks for a list gets one more pass over the whole text.
 

@@ -64,15 +64,13 @@ public static class SpokenText
         (new(@"(?<![\p{L}])can['’]?t(?![\p{L}])|(?<![\p{L}])cannot(?![\p{L}])", Options, MatchTimeout), "can not"),
         (new(@"(?<![\p{L}])won['’]t(?![\p{L}])", Options, MatchTimeout), "will not"),
         (new(@"n['’]t(?![\p{L}])", Options, MatchTimeout), " not"),
-        // Not "je t'avais prévenu", where it is the one spoken to and not the one who acts.
-        (new(@"(?<![\p{L}]|(?<![\p{L}])(je|qui)\s+(ne\s+)?)t['’](?=(as|es|avais|étais|auras|aurais)(?![\p{L}]))", Options, MatchTimeout), "tu "),
         (new(@"(?<!après[ \-]|[\p{L}])midi(?![\p{L}])", Options, MatchTimeout), "12 heures"),
         (new(@"(?<![\p{L}])minuit(?![\p{L}])", Options, MatchTimeout), "0 heures"),
         (new(@"(?<=heures? )et demie?(?![\p{L}])|(?<![\p{L}])half past(?![\p{L}])", Options, MatchTimeout), "30"),
         (new(@"(?<=heures? )et quart(?![\p{L}])|(?<![\p{L}])quarter past(?![\p{L}])", Options, MatchTimeout), "15"),
         (new(@"(?<=heures? )moins le quart(?![\p{L}])", Options, MatchTimeout), "moins 15"),
         (new(@"(?<![\p{L}\p{N}])-(?=\d)", Options, MatchTimeout), " moins "),
-        (new(@"(?<=\d) [-−] (?=\d)", Options, MatchTimeout), " moins "),
+        (new(@"(?<=\d) [-−] (?=\d+ ?(=|égale))", Options, MatchTimeout), " moins "),
         (new(@"(?<=\d)[ .,\u00A0\u202F](?=\d{3}(?!\d))", Options, MatchTimeout), ""),
         (new(@"(?<=\d)(ère|ème|eme|er|re|nde|nd|st|rd|th|e)(?![\p{L}\p{N}])", Options, MatchTimeout), ""),
         (new(@"(?<=\d)[ \u00A0\u202F]?h(?![\p{L}])", Options, MatchTimeout), " heures "),
@@ -119,19 +117,31 @@ public static class SpokenText
     /// <summary>Said before the word that takes something back: "ah mais non", "oh well, no".</summary>
     private static readonly HashSet<string> Openers = new(StringComparer.Ordinal)
     {
-        "ah", "oh", "et", "mais", "donc", "alors", "ou", "oui", "ouais", "ben", "bon", "and", "but", "so", "or", "well", "yes", "yeah",
+        "ah", "oh", "et", "mais", "donc", "alors", "ou", "oui", "ben", "bon", "ok", "okay", "puis", "du", "coup",
+        "finalement", "voilà", "and", "but", "so", "or", "well", "yes",
     };
 
     /// <summary>
-    /// Whether <paramref name="phrase"/> starts by taking back what came before it: "non, plutôt
-    /// lundi". Alone, it has nothing to correct, and a repair may drop the "non". Any of
-    /// <see cref="Markers"/> counts, because any of them lets the repair drop words.
+    /// Whether <paramref name="repaired"/> lost a "non, plutôt" that took back words said before this
+    /// phrase: "non, plutôt lundi" cleaned to "lundi". Those words are already typed, so the reader
+    /// would no longer see that they were taken back.
     /// </summary>
-    public static bool CorrectsWhatCameBefore(string phrase)
+    /// <remarks>
+    /// Judged on the repair and not on how the phrase starts, because no list holds every way to start.
+    /// The correction belongs to the phrase only when words of this phrase were dropped before the marker.
+    /// </remarks>
+    public static bool HidesACorrection(string phrase, string repaired)
     {
-        var words = WordOrNumber.Matches(phrase.Normalize(NormalizationForm.FormC).ToLowerInvariant()).Select(m => m.Value)
-            .SkipWhile(w => Fillers.Contains(w) || Openers.Contains(w)).ToArray();
-        return Markers.Any(marker => words.Take(marker.Length).SequenceEqual(marker));
+        var said = Read(phrase).Select(t => t.Text).ToArray();
+        var kept = Read(repaired).Select(t => t.Text).ToArray();
+        if (!Markers.Any(marker => Count(said, marker) > Count(kept, marker))) return false;
+
+        var same = said.Zip(kept).TakeWhile(pair => pair.First == pair.Second).Count();
+        var dropped = said.Skip(same).SkipWhile(Openers.Contains).ToArray();
+        return same < 2 || Markers.Any(marker => dropped.Take(marker.Length).SequenceEqual(marker));
+
+        static int Count(string[] words, string[] marker) =>
+            words.Where((_, i) => words.Skip(i).Take(marker.Length).SequenceEqual(marker)).Count();
     }
 
     // The shape is asked for at the end, or runs from the first item to the last, so it needs the
@@ -192,6 +202,14 @@ public static class SpokenText
         foreach (var (find, write) in Rewrites) plain = find.Replace(plain, write);
 
         var words = WordOrNumber.Matches(plain).Select(m => m.Value).Where(w => !Fillers.Contains(w)).ToArray();
+        for (var i = 0; i + 1 < words.Length; i++)
+        {
+            // "t'as vu" is "tu as vu". Not "je t'avais prévenu", where it is the one spoken to.
+            var before = i > 0 && words[i - 1] is "ne" or "n" ? i - 2 : i - 1;
+            if (words[i] == "t" && words[i + 1] is "as" or "es" or "avais" or "étais" or "auras" or "aurais"
+                && !(before >= 0 && words[before] is "je" or "j" or "qui")) words[i] = "tu";
+        }
+
         var tokens = new List<Token>(words.Length);
         for (var i = 0; i < words.Length;)
         {
@@ -231,15 +249,18 @@ public static class SpokenText
     }
 
     /// <summary>
-    /// What may follow decimals said after their unit: "trois euros cinquante le kilo". Any other word
-    /// may be what the second number counts: "cinq euros, vingt personnes sont venues".
+    /// What may follow a number said in pieces: "trois euros cinquante le kilo". Any other word may be
+    /// what its last piece counts: "cinq euros, vingt personnes sont venues", "vingt de ces clients".
     /// </summary>
-    private static readonly HashSet<string> AfterDecimals = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> AfterNumber = new(StringComparer.Ordinal)
     {
-        "le", "la", "les", "l", "de", "du", "des", "d", "à", "au", "aux", "par", "pour", "sur", "sous", "dans", "en", "avec",
-        "sans", "et", "ou", "mais", "donc", "ce", "cette", "c", "hier", "demain", "aujourd", "chacun", "chacune", "pièce",
-        "environ", "a", "an", "each", "per", "for", "on", "in", "and", "but", "this",
+        "le", "la", "les", "l", "à", "au", "aux", "par", "pour", "sur", "sous", "dans", "en", "avec", "sans", "ou", "mais",
+        "donc", "ce", "cette", "c", "hier", "demain", "aujourd", "chacun", "chacune", "pièce", "environ", "est", "s", "plus",
+        "pile", "précises", "a", "an", "each", "per", "for", "on", "in", "but", "this", "is",
     };
+
+    /// <summary>Whether the number that ends just before token <paramref name="i"/> counts nothing.</summary>
+    private static bool EndsANumber(IReadOnlyList<Token> tokens, int i) => i >= tokens.Count || AfterNumber.Contains(tokens[i].Text);
 
     /// <summary>
     /// Puts together what is said in pieces: "trois mètres virgule cinq" is 3.5 metres, and "huit
@@ -262,14 +283,14 @@ public static class SpokenText
                 // "cinq euros deux" is not a price, but "trente-sept degrés deux" is a temperature.
                 if (decimals.Length == 0 || !decimals.All(char.IsAsciiDigit) || decimals == "0") continue;
                 if (!spelledOut && (decimals.Length > 2 || (decimals.Length == 1 && unit != "degrés"))) continue;
-                if (!spelledOut && last.Length > 0 && !AfterDecimals.Contains(last)) continue;
+                if (!EndsANumber(tokens, spelledOut ? i + 4 : i + 3)) continue;
 
                 tokens[i] = new Token($"{tokens[i].Text}.{decimals}", IsNumber: true, tokens[i].Spelled);
                 tokens.RemoveRange(i + 2, spelledOut ? 2 : 1);
             }
             else if (unit == "heures" && link == "moins" && whole is 0 or > 1 and <= 24
                 && int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) && minutes is > 0 and < 60
-                && !(i + 4 < tokens.Count && (Units.Contains(tokens[i + 4].Text) || tokens[i + 4].Text == "pourcent")))
+                && (EndsANumber(tokens, i + 4) || tokens[i + 4].Text == "du"))
             {
                 // Not "une heure": it may be 0h50 or 12h50.
                 tokens[i] = new Token(Write((whole + 23) % 24), IsNumber: true, tokens[i].Spelled);
@@ -400,6 +421,7 @@ public static class SpokenText
     /// </summary>
     private static string? Version(IReadOnlyList<Token> tokens, int i) =>
         i > 1 && i < tokens.Count && tokens[i - 2].Text is "version" or "v" && tokens[i - 1].Text.All(char.IsAsciiDigit) && tokens[i].Text.All(char.IsAsciiDigit)
+        && (EndsANumber(tokens, i + 1) || tokens[i + 1].IsNumber)
             ? tokens[i - 1].Text + "." + tokens[i].Text
             : null;
 
@@ -461,7 +483,11 @@ public static class SpokenText
 
     /// <summary>Whether the two do not say no the same number of times.</summary>
     public static bool ChangesNegation(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired) =>
-        Refusals(spoken) != Refusals(repaired);
+        Refusals(spoken) != Refusals(repaired) || BareNo(repaired) > BareNo(spoken);
+
+    /// <summary>How many "non" have no "pas" after them. "et non pas besoin" must not become "et non, besoin".</summary>
+    private static int BareNo(IReadOnlyList<Token> tokens) =>
+        tokens.Where((t, i) => t.Text == "non" && !(i + 1 < tokens.Count && tokens[i + 1].Text == "pas")).Count();
 
     private static int Refusals(IReadOnlyList<Token> said)
     {

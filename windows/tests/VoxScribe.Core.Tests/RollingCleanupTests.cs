@@ -503,15 +503,10 @@ public sealed class RollingCleanupTests
     [Fact]
     public async Task While_you_speak_a_correction_of_words_already_typed_is_left_alone()
     {
-        var asked = new List<string>();
-        var (_, injector, _) = await DictateAsync(["on livre vendredi.", "Euh non, plutôt lundi fin."],
-            (text, token) =>
-            {
-                asked.Add(text);
-                return Tidy(text, token);
-            }, LiveAuto, cleanKey: false);
+        var (_, injector, result) = await DictateAsync(["on livre vendredi.", "Euh non, plutôt lundi fin."],
+            (_, _) => Task.FromResult(new CleanupOutcome("Lundi fin.", Succeeded: true)), LiveAuto, cleanKey: false);
 
-        asked.ShouldBeEmpty();
+        result!.CleanupFailed.ShouldBe(true);
         injector.Injected.ShouldBe(["on livre vendredi.", " Euh non, plutôt lundi fin."]);
     }
 
@@ -527,6 +522,27 @@ public sealed class RollingCleanupTests
 
         string.Concat(injector.Injected).ShouldBe("euh un. deux fin.");
         result!.CleanupFailed.ShouldBe(true);
+    }
+
+    [Fact]
+    public async Task While_you_speak_a_phrase_already_late_is_typed_without_blaming_the_model()
+    {
+        var asked = new List<string>();
+        var (_, injector, _) = await DictateAsync(["euh un.", "euh deux.", "euh trois fin."],
+            async (text, _) =>
+            {
+                asked.Add(text);
+                if (asked.Count == 1) await Task.Delay(1000, CancellationToken.None);
+                return new CleanupOutcome(text, Succeeded: true);
+            }, engine =>
+            {
+                LiveAuto(engine);
+                engine.PhraseLimit = TimeSpan.FromMilliseconds(1400);
+            }, cleanKey: false);
+
+        // The second phrase waited for the first; the last one is only heard at release.
+        asked.ShouldBe(["euh un.", "euh trois fin."]);
+        string.Concat(injector.Injected).ShouldBe("euh un. euh deux. euh trois fin.");
     }
 
     [Fact]
