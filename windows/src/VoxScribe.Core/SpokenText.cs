@@ -106,6 +106,15 @@ public static class SpokenText
         + @"|(?<!non|no),[ ](non|no|actually|pardon|sorry),[ ]",
         Options, MatchTimeout);
 
+    // The shape is asked for at the end, or runs from the first item to the last, so it needs the
+    // whole dictation and not one sentence at a time.
+    private static readonly Regex Shape = new(
+        @"(?<![\p{L}])(listes?|lists?|puces|bullets?|numérotée?s?|numbered|premièrement|deuxièmement|firstly|secondly)(?![\p{L}])",
+        Options, MatchTimeout);
+
+    /// <summary>Whether the layout depends on the whole dictation: a list was asked for, or counted out.</summary>
+    public static bool AsksForShape(string text) => Shape.IsMatch(text);
+
     /// <summary>A repeated word, minus the pairs that are ordinary grammar.</summary>
     private static readonly Regex Stutter = new(
         @"(?<![\p{L}\p{N}])(?!nous |vous |très |had |that )(\p{L}{2,}) \1(?![\p{L}\p{N}])", Options, MatchTimeout);
@@ -170,8 +179,12 @@ public static class SpokenText
             else if (Small.ContainsKey(word) || Scales.ContainsKey(word))
             {
                 var start = i;
-                var value = Scaled(WithDecimals(ReadNumber(words, ref i), words, ref i), words, ref i);
-                tokens.Add(new Token(Write(value), IsNumber: value != 1 || i - start > 1, Spelled: true));
+                var number = WithDecimals(ReadNumber(words, ref i), words, ref i);
+                var value = Scaled(number, words, ref i);
+
+                // "un point dix" is 1.10: a decimal carries the digits it was read from.
+                var exact = value == number && value != decimal.Truncate(value);
+                tokens.Add(new Token(exact ? value.ToString(CultureInfo.InvariantCulture) : Write(value), IsNumber: value != 1 || i - start > 1, Spelled: true));
             }
             else
             {
@@ -300,8 +313,14 @@ public static class SpokenText
     public static bool AddsNumber(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired)
     {
         var said = Numbers(spoken);
-        return repaired.Any(t => t.IsNumber && !said.Contains(t.Text));
+        return repaired.Any(t => t.IsNumber && !said.Contains(t.Text) && !spoken.Any(s => IsPadded(s, t.Text)));
     }
+
+    /// <summary>"trois point zéro" written 3.0, "three point five" written 3.50: only zeros were added.</summary>
+    private static bool IsPadded(Token said, string written) =>
+        said.Spelled && written.Contains('.') && written.StartsWith(said.Text, StringComparison.Ordinal)
+        && written[said.Text.Length..] is var rest && rest.Trim('0') is "" or "."
+        && (rest[0] == '.' || said.Text.Contains('.'));
 
     /// <summary>
     /// Whether a number of <paramref name="spoken"/> is gone. One that became the numbering of a
@@ -317,6 +336,7 @@ public static class SpokenText
             if (!spoken[i].IsNumber || written.Contains(spoken[i].Text)) continue;
             if (i + 1 < spoken.Count && items.Contains((spoken[i].Text, spoken[i + 1].Text))) continue;
             if (spoken[i].Text == "0" && i + 1 < spoken.Count && spoken[i + 1].IsNumber) continue;
+            if (repaired.Any(t => IsPadded(spoken[i], t.Text))) continue;
             if (Year(spoken, i) is { } ends && written.Contains(ends)) continue;
             if (Year(spoken, i + 1) is { } starts && written.Contains(starts)) continue;
             return true;
