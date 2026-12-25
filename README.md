@@ -131,6 +131,8 @@ the delay you just felt.
 - **Toggle mode** — press once to start, again to stop, instead of holding the key. Once you have spoken, 3 s of silence stops it on its own (Settings → Shortcuts, 1–10 s or off).
 - **Focus anchoring** *(on)* — the text goes to the field that had focus when you *pressed* the key, even if you clicked elsewhere while talking.
 - **Spoken punctuation** — say *comma*, *period*, *question mark*, *new line* — or *virgule*, *point*, *à la ligne* in French — and the mark is written.
+- **Joined dictations** *(on)* — a second dictation gets the space it needs after the first.
+- **Cleanup only when needed** — let the raw shortcut call your model only for a dictation with an "um", a spoken correction or a number in words.
 - **Incremental typing** — each phrase is typed as you speak it, rather than all at the end.
 
 Everything is walked through in the **[user guide](docs/GUIDE.md)**.

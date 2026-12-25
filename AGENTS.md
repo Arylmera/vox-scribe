@@ -60,6 +60,18 @@ every phrase is typed the moment it is transcribed, so by the end of the utteran
 nothing left to improve. The pill's badge reads RAW rather than CLEAN, because it reports
 what will actually happen and not which key was pressed.
 
+**The cleanup guard refuses more than it seems to need, and accepts more than it used to.**
+`TextCleaner.Vet` compares `SpokenText` readings: fillers gone, numbers in digits. A number that was
+not said, an added "oui" or "je", or a lost "pas" refuses the repair: the real model did answer a
+question and did flip a meaning. A change of mind may drop words, but only drop them, in order,
+keeping the last one. `Marker` is broad because it only opens that check; `SaidOutright` is narrow
+because it costs a model call.
+
+**The space between dictations is guessed only when the caret cannot be read.** `TextJoin` uses the
+text UI Automation returns. Where an app hides it, `_lastTyped` stands in until a key is pressed
+(`KeyTyped`). A mouse click is not seen. Undo counts the added space, because the journal holds what
+was typed; History holds what was said.
+
 **The mascot window is not click-through, the pill window is.** Same `HudWindow`, two modes.
 The mascot must be grabbable, so its window drops `WS_EX_TRANSPARENT` (it keeps
 `WS_EX_NOACTIVATE`: dragging or right-clicking it must never move the caret). It sizes to its

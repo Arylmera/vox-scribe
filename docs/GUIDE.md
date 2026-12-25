@@ -21,6 +21,16 @@ hold several keys together, the last release commits the binding).
 The cleanup shortcut only works once a cleanup endpoint is configured (Settings → CLEANUP).
 If the gateway is unreachable, the raw text is typed instead — a dictation never disappears.
 
+**What cleanup changes.** Fillers go, and so does a version you took back: "mardi, non, plutôt
+jeudi" becomes "jeudi". Quantities, times and amounts become digits: "vingt cinq pour cent" is
+written "25 %". The answer is checked before it is typed. If it holds a number or a "yes" you did
+not say, or loses a "not", the raw text is typed instead.
+
+**Cleanup only when needed** (off by default, Settings → CLEANUP → *Clean up raw dictations when
+they need it*): the raw shortcut then calls the model only for a dictation with a filler, a repeated
+word, a spoken correction or a number in words. A fixed rule on this PC decides. All the others are
+typed as heard, with no wait. It does nothing while phrases are typed as you speak.
+
 **Edit mode.** Select text anywhere, hold the edit shortcut (Settings → SHORTCUTS → EDIT, not
 bound by default — needs a cleanup endpoint) and say an instruction — "translate to English",
 "make it shorter", "fix the typos" — release, and the selection is replaced by the model's
@@ -67,6 +77,19 @@ French and English — *virgule*, *point*, *point d'interrogation*, *point d'exc
 *full stop*, *question mark*, *exclamation mark*, *colon*, *semicolon*, *new line*. The mark
 glues to the word before it, and "à la ligne" starts a new line with no stray space. Handy
 for the raw shortcut when no cleanup model is reachable.
+
+**Continue the text before the cursor** (on by default, Settings → TYPING): two dictations in a row
+get a space between them, and a common word such as "Le" or "The" loses its capital in
+mid-sentence. For this Vox-Scribe reads the last eight characters before the cursor, on this PC
+only, and never in a password field. Some apps do not expose their text. There, it adds the space
+only if you typed nothing since the last dictation in the same window.
+
+**What a paste does to your clipboard.** Text over 200 characters, or with a line break, is pasted.
+Your clipboard comes back after: text, formatted text, a picture or copied files. The dictation
+stays out of Windows' clipboard history (Win+V) and cloud sync.
+
+**Windows that run as administrator.** Windows blocks text sent to them by a normal app, without an
+error. The pill warns you, and the text is in History.
 
 ## The pill
 
@@ -157,8 +180,8 @@ dictations (`kubernets → kubernetes`), it appears at the top of the list with 
 | Section | What's there |
 |---|---|
 | SHORTCUTS | Raw, cleanup, undo, command, edit and Orca chords, the command window title, toggle mode, mute voice chat while dictating (off), a sound when recording starts and stops (off) and its volume. Escape while binding cancels — on the optional slots it *unbinds*. *Double tap* makes a shortcut wait for two quick presses. Every shortcut works the moment it is recorded. |
-| TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off), snippets |
-| CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; a style per window; the /parle and /say read-aloud toggle |
+| TYPING | When the text is typed (on release in the field where you started, as you speak, or on release wherever you are), spoken punctuation (off), continue the text before the cursor (on), snippets |
+| CLEANUP | OpenAI-compatible endpoint, model (`local-light`), API key, TEST CONNECTION; clean up raw dictations when they need it (off); a style per window; the /parle and /say read-aloud toggle |
 | SPEECH | Microphone (*System default* follows the *Default device* in Windows sound settings, not the *Default communications device*), local model status and its DOWNLOAD MODEL button, or a remote OpenAI-compatible transcription endpoint + model + API key |
 | GENERAL | Keep history, start at login (minimised to tray), the installed version, CHECK FOR UPDATES / INSTALL, and whether to check at start-up (on). A start-up check only offers — on the tray tooltip and as an *Update to …* tray menu entry; INSTALL downloads the installer, verifies it against the SHA-256 in the release notes, installs it silently and restarts Vox-Scribe |
 | APPEARANCE | Theme — Paper (default), Orb, Tide, Mono, Fluent or Glass, each with its own dictation pill; accent colour from the theme's curated swatches. Both apply immediately, no restart; light or dark follows Windows |
