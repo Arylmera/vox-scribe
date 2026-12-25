@@ -30,6 +30,7 @@ internal static class Panels
         BorderThickness = new Thickness(0),
         Padding = new Thickness(0),
         VerticalAlignment = VerticalAlignment.Center,
+        VerticalContentAlignment = VerticalAlignment.Center,
     };
 
     /// <summary>The row a search field sits in, with a seam beneath it.</summary>
@@ -82,13 +83,21 @@ internal static class Panels
     /// the order of the children <i>is</i> the rule — a docked panel gives the last child
     /// what is left, so the scroller has to be added last or the footer eats the view.
     /// </remarks>
-    public static DockPanel ListShell(Control searchRow, Control footer, Control list) => new()
+    public static Border ListShell(Control searchRow, Control footer, Control list) => new()
     {
-        Children =
+        Background = Themes.Active.List == ListStyle.Card ? Tokens.Brushes.Panel : null,
+        BorderBrush = Tokens.Brushes.Seam,
+        BorderThickness = new Thickness(Tokens.Border.Hairline),
+        CornerRadius = new CornerRadius(Tokens.Radius.Panel),
+        ClipToBounds = true,
+        Child = new DockPanel
         {
-            Docked(searchRow, Dock.Top),
-            Docked(footer, Dock.Bottom),
-            new ScrollViewer { Content = list },
+            Children =
+            {
+                Docked(searchRow, Dock.Top),
+                Docked(footer, Dock.Bottom),
+                new ScrollViewer { Content = list },
+            },
         },
     };
 
@@ -101,7 +110,7 @@ internal static class Panels
 
     /// <summary>The "N THINGS" readout that sits in a footer.</summary>
     public static Silkscreen Counter() =>
-        new() { Foreground = Tokens.Brushes.InkSecondary };
+        new() { Foreground = Tokens.Brushes.InkSecondary, VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>
     /// One row with content on the left and actions on the right.

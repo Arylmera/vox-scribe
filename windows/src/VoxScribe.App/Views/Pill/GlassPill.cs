@@ -21,16 +21,6 @@ internal sealed class GlassPill : PillFace
     private const double TextSize = 14;
     private const double MetaSize = 11;
     private const int PreviewChars = 44;
-    private const uint DropShadow = 0x38000000;
-    private const double DropY = 10;
-    private const double DropBlur = 24;
-    private const uint InnerGlow = 0x30FFFFFF;
-    private const double InnerY = 1;
-    private const double InnerBlur = 3;
-    private const byte RimBright = 0xD0;
-    private const byte RimFaint = 0x28;
-    private const byte RimReturn = 0x70;
-    private const double RimFaintAt = 0.45;
 
     private readonly GlassMeter _meter = new();
     private readonly Ellipse _dot = Dot(DotSize);
@@ -42,13 +32,8 @@ internal sealed class GlassPill : PillFace
     public GlassPill()
     {
         Width = CompactWidth;
-        Background = new SolidColorBrush(GlassPreference.Fill(Tokens.Colors.PillFill));
-        BorderBrush = GlassPreference.Opaque ? new SolidColorBrush(Tokens.Colors.Ink) : Rim();
-        BorderThickness = new Thickness(Tokens.Border.Hairline);
         CornerRadius = new CornerRadius(Tokens.Radius.Pill);
-        BoxShadow = new BoxShadows(
-            new BoxShadow { OffsetY = DropY, Blur = DropBlur, Color = Color.FromUInt32(DropShadow) },
-            [new BoxShadow { IsInset = true, OffsetY = InnerY, Blur = InnerBlur, Color = Color.FromUInt32(InnerGlow) }]);
+        GlassMaterial.Dress(this, Tokens.Colors.PillFill);
         Padding = new Thickness(Tokens.Space.Base, Tokens.Space.Snug);
 
         _line = Text(Tokens.Fonts.Grotesque, TextSize, Tokens.Brushes.Ink);
@@ -96,19 +81,6 @@ internal sealed class GlassPill : PillFace
 
         Width = open ? PreviewWidth : CompactWidth;
     }
-
-    // Lit from the top left; the far edge catches a little of it back.
-    private static LinearGradientBrush Rim() => new()
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops =
-        {
-            new GradientStop(Color.FromArgb(RimBright, byte.MaxValue, byte.MaxValue, byte.MaxValue), 0),
-            new GradientStop(Color.FromArgb(RimFaint, byte.MaxValue, byte.MaxValue, byte.MaxValue), RimFaintAt),
-            new GradientStop(Color.FromArgb(RimReturn, byte.MaxValue, byte.MaxValue, byte.MaxValue), 1),
-        },
-    };
 }
 
 /// <summary>Five rounded bars that rise with the voice, and ripple while the text is on its way.</summary>

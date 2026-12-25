@@ -1,8 +1,10 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Shouldly;
 using VoxScribe.App.Design;
+using VoxScribe.App.Views;
 using VoxScribe.App.Views.Pill;
 using Xunit;
 
@@ -51,6 +53,59 @@ public sealed class GlassTests
         }
         finally
         {
+            Themes.Apply(Themes.DefaultId, null, false);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Text_on_the_floating_glass_passes_AA_with_and_without_the_light_behind_it(bool dark)
+    {
+        try
+        {
+            foreach (var variant in Themes.Find("glass").Variants)
+            {
+                Themes.Apply("glass", variant.Id, dark);
+                foreach (var ground in new[] { Tokens.Colors.Chassis, Over(GlassMaterial.Glow, Tokens.Colors.Chassis) })
+                {
+                    var body = Over(GlassMaterial.Body, ground);
+                    var lens = Over(GlassMaterial.Lens, body);
+                    Contrast(Tokens.Colors.InkSecondary, ground).ShouldBeGreaterThan(Aa, $"{variant.Id} ground");
+                    Contrast(Tokens.Colors.InkSecondary, body).ShouldBeGreaterThan(Aa, $"{variant.Id} body");
+                    Contrast(Tokens.Colors.Accent, lens).ShouldBeGreaterThan(Aa, $"{variant.Id} lens");
+                }
+            }
+        }
+        finally
+        {
+            Themes.Apply(Themes.DefaultId, null, false);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("glass", false, true)]
+    [InlineData("glass", true, false)]
+    [InlineData("tide", false, false)]
+    public void The_first_window_has_a_see_through_sidebar_only_in_Glass_and_only_when_Windows_allows_it(
+        string theme, bool opaque, bool seeThrough)
+    {
+        var read = GlassPreference.Read;
+        try
+        {
+            Themes.Apply(theme, null, true);
+            GlassPreference.Opaque = false;
+            GlassPreference.Read = () => opaque;
+            var window = new MainWindow();
+            window.Show();
+            var nav = window.GetVisualDescendants().OfType<Border>().First(b => b.Width == Themes.Active.NavWidth);
+            (((SolidColorBrush)nav.Background!).Color.A < 255).ShouldBe(seeThrough);
+            window.Close();
+        }
+        finally
+        {
+            GlassPreference.Read = read;
+            GlassPreference.Opaque = false;
             Themes.Apply(Themes.DefaultId, null, false);
         }
     }

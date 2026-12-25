@@ -6,11 +6,11 @@ using VoxScribe.App.Design;
 namespace VoxScribe.App.Controls;
 
 /// <summary>
-/// A glass card: flat translucent surface, soft corners, hairline border.
+/// A content card: flat surface, soft corners, hairline border.
 /// </summary>
 /// <remarks>
-/// The Void Glass building block — depth comes from the layered surface and its border,
-/// never from bevels or texture.
+/// Depth comes from the layered surface and its border, never from bevels or texture. Not glass,
+/// even in the Glass theme: that material is for what floats over the content.
 /// </remarks>
 public sealed class BrushedPanel : Decorator
 {
@@ -41,19 +41,5 @@ public sealed class BrushedPanel : Decorator
 
         var seam = new Pen(new SolidColorBrush(Tokens.Colors.Seam), Tokens.Border.Seam);
         context.DrawRectangle(null, seam, shape);
-        if (!Themes.Active.Translucent || GlassPreference.Opaque) return;
-
-        // Glass catches the light along its top edge.
-        var lit = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops =
-            {
-                new GradientStop(Color.FromArgb((byte)(byte.MaxValue * Tokens.Material.GlassEdgeOpacity), byte.MaxValue, byte.MaxValue, byte.MaxValue), 0),
-                new GradientStop(Color.FromArgb(0, byte.MaxValue, byte.MaxValue, byte.MaxValue), 1),
-            },
-        };
-        context.DrawRectangle(null, new Pen(lit, Tokens.Border.Hairline), shape);
     }
 }

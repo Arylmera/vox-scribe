@@ -80,10 +80,9 @@ internal sealed class HomePage : UserControl
         page.Children.Add(Panels.Docked(BuildFooter(data), Dock.Bottom));
         page.Children.Add(Panels.Docked(top, Dock.Top));
 
-        // The heading stays put; only the rows scroll, with a gutter for the bar.
+        // The heading stays put; only the rows scroll, and they end where the cards above do.
         var (heading, rows) = BuildRecent(records);
         heading.Margin = new Thickness(0, Tokens.Space.Roomy, 0, Tokens.Space.Snug);
-        rows.Margin = new Thickness(0, 0, Themes.Active.List == ListStyle.Card ? 0 : Tokens.Space.Base, 0);
         rows.VerticalAlignment = VerticalAlignment.Top;
         page.Children.Add(Panels.Docked(heading, Dock.Top));
         page.Children.Add(new ScrollViewer { Content = rows });
@@ -422,7 +421,7 @@ internal sealed class HomePage : UserControl
     {
         var footer = new WrapPanel
         {
-            ItemSpacing = Tokens.Space.Wide,
+            ItemSpacing = Tokens.Space.Roomy,
             LineSpacing = Tokens.Space.Tight,
             Margin = new Thickness(0, Tokens.Space.Base, 0, 0),
         };

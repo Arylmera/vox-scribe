@@ -229,8 +229,9 @@ Stream Deck key or a script: `--dictate` and `--command` start, and a second cal
 & "$env:LOCALAPPDATA\Programs\Vox-Scribe\VoxScribe.App.exe" --dictate
 ```
 
-**Glass.** On Windows 11 the main window lets the desktop tint through. The pill is clear but not
-blurred: Windows can only blur a whole rectangle. Both turn solid when Windows transparency
+**Glass.** Only what floats is glass: the sidebar, the settings tabs and the pill. Text sits on plain
+cards. On Windows 11 the main window lets the desktop tint through. The pill is clear but not
+blurred: Windows can only blur a whole rectangle. All of it turns solid when Windows transparency
 is off or a contrast theme is on.
 
 **Muting Discord while you dictate.** SHORTCUTS → *Mute voice chat while dictating* holds F24

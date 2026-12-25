@@ -176,6 +176,8 @@ Fonts: Instrument Serif, Geist, Geist Mono, Figtree and JetBrains Mono are bundl
 
 Glass is the only see-through theme. `GlassTests` checks its pill text over pure black and pure
 white, so lowering the tint's alpha fails there. Its main window asks for Mica, never Acrylic.
+`GlassMaterial` is the one material (lit rim, darkened edge). Only what floats wears it: the nav, the
+settings tabs, the pill. Never put it on a content card, or glass on glass.
 `GlassPreference.Opaque` makes both solid when Windows transparency is off or contrast is high.
 
 Two rules that are not negotiable, pinned by `VoxScribe.App.Tests/Design/`:

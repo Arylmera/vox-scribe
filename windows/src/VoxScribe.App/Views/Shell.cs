@@ -41,6 +41,7 @@ internal static class Shell
     /// <summary>Type again.</summary>
     public const string RetypeIcon = "M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3";
 
+    private const double MarkFrom = 0.28;
     private const double OrbCoreX = 0.36;
     private const double OrbCoreY = 0.3;
     private const double OrbRadius = 0.8;
@@ -118,15 +119,7 @@ internal static class Shell
                 Padding = new Thickness(Tokens.Space.Base, Tokens.Space.Tight),
                 Child = stack,
             },
-            NavStyle.FloatingCard => new Border
-            {
-                Width = theme.NavWidth,
-                Margin = new Thickness(Tokens.Space.Wide, 0, 0, Tokens.Space.Wide),
-                Padding = new Thickness(Tokens.Space.Base, Tokens.Space.Wide),
-                Background = Tokens.Brushes.Panel,
-                CornerRadius = new CornerRadius(Tokens.Radius.Panel),
-                Child = stack,
-            },
+            NavStyle.FloatingCard => FloatingNav(stack),
             _ => new Border
             {
                 Width = theme.NavWidth,
@@ -134,6 +127,43 @@ internal static class Shell
                 BorderBrush = Tokens.Brushes.Seam,
                 BorderThickness = new Thickness(0, 0, theme.ContentOnSurface ? 0 : Tokens.Border.Hairline, 0),
                 Child = stack,
+            },
+        };
+    }
+
+    private static Border FloatingNav(Control items)
+    {
+        var card = new Border
+        {
+            Width = Themes.Active.NavWidth,
+            Margin = new Thickness(Tokens.Space.Wide, 0, 0, Tokens.Space.Wide),
+            Padding = new Thickness(Tokens.Space.Base, Tokens.Space.Wide),
+            Background = Tokens.Brushes.Panel,
+            CornerRadius = new CornerRadius(Tokens.Radius.Panel),
+            Child = items,
+        };
+        if (!Themes.Active.Translucent) return card;
+
+        // Concentric: the corner follows the round end of the item inside it.
+        card.CornerRadius = new CornerRadius((Tokens.Material.NavItemHeight / 2) + Tokens.Space.Base);
+        GlassMaterial.Dress(card, GlassMaterial.Body);
+        return card;
+    }
+
+    /// <summary>An accent mark over the middle of an edge, as Windows 11 draws it, not its whole length.</summary>
+    private static LinearGradientBrush ShortMark(bool vertical)
+    {
+        var none = Color.FromArgb(0, Tokens.Colors.Accent.R, Tokens.Colors.Accent.G, Tokens.Colors.Accent.B);
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = vertical ? new RelativePoint(0, 1, RelativeUnit.Relative) : new RelativePoint(1, 0, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(none, MarkFrom),
+                new GradientStop(Tokens.Colors.Accent, MarkFrom),
+                new GradientStop(Tokens.Colors.Accent, 1 - MarkFrom),
+                new GradientStop(none, 1 - MarkFrom),
             },
         };
     }
@@ -169,14 +199,20 @@ internal static class Shell
                 case Selection.Bar:
                     item.Background = Tokens.Brushes.Hover;
                     item.Foreground = Tokens.Brushes.Ink;
-                    item.BorderBrush = Tokens.Brushes.Accent;
+                    item.BorderBrush = ShortMark(vertical: true);
                     item.BorderThickness = new Thickness(Tokens.Border.Ring, 0, 0, 0);
                     break;
                 case Selection.Underline:
                     item.Background = Brushes.Transparent;
                     item.Foreground = Tokens.Brushes.Ink;
-                    item.BorderBrush = Tokens.Brushes.Accent;
+                    item.BorderBrush = ShortMark(vertical: false);
                     item.BorderThickness = new Thickness(0, 0, 0, Tokens.Border.Ring);
+                    break;
+                case Selection.Lens:
+                    item.Background = new SolidColorBrush(GlassPreference.Fill(GlassMaterial.Lens));
+                    item.Foreground = Tokens.Brushes.Accent;
+                    item.BorderBrush = GlassPreference.Opaque ? Tokens.Brushes.Accent : GlassMaterial.Rim();
+                    item.BorderThickness = new Thickness(Tokens.Border.Hairline);
                     break;
                 default:
                     item.Background = Tokens.Brushes.Hover;

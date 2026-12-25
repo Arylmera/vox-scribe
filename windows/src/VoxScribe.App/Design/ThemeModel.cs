@@ -51,6 +51,9 @@ internal enum Selection
 
     /// <summary>No fill, ink text, accent underline.</summary>
     Underline,
+
+    /// <summary>A clear lens with a lit rim, accent text. For <see cref="GlassMaterial"/> only.</summary>
+    Lens,
 }
 
 /// <summary>How the four Home stats are framed.</summary>

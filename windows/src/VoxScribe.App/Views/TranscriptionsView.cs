@@ -336,7 +336,7 @@ public sealed class TranscriptionsView : UserControl
             Children = { MetaBlock(record), actions },
         };
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = Tokens.Space.Roomy };
         Grid.SetColumn(body, 0);
         Grid.SetColumn(meta, 1);
         grid.Children.Add(body);

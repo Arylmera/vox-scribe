@@ -120,6 +120,23 @@ internal sealed class SettingsPage : UserControl
             bar.Children.Add(button);
         }
 
+        Control tabs = bar;
+        if (Themes.Active.Translucent)
+        {
+            // One floating strip of glass; its corner follows the round end of the tab inside it.
+            bar.Margin = default;
+            var strip = new Border
+            {
+                Padding = new Thickness(Tokens.Space.Tight),
+                Margin = new Thickness(0, 0, 0, Tokens.Space.Roomy),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                CornerRadius = new CornerRadius((Tokens.Material.TabHeight / 2) + Tokens.Space.Tight),
+                Child = bar,
+            };
+            GlassMaterial.Dress(strip, GlassMaterial.Body);
+            tabs = strip;
+        }
+
         // No KeyboardNavigation scope on _host: Tab must leave the open section and reach the
         // tab bar, the sidebar and the rest of the window (WCAG 2.1.2 — no keyboard trap). A
         // dialog could cycle within itself; a page cannot.
@@ -128,7 +145,7 @@ internal sealed class SettingsPage : UserControl
             Children =
             {
                 Panels.Docked(Shell.PageTitle(Shell.Caps("Settings")), Dock.Top),
-                Panels.Docked(bar, Dock.Top),
+                Panels.Docked(tabs, Dock.Top),
                 new ScrollViewer
                 {
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,

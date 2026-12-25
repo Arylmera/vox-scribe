@@ -167,15 +167,16 @@ public sealed class MainWindow : Window
             content.CornerRadius = new CornerRadius(Tokens.Radius.Panel, 0, 0, 0);
         }
 
-        var root = new DockPanel();
+        // First: everything built below asks whether glass is allowed.
+        GlassPreference.Refresh();
+        var root = new DockPanel { Background = GlassMaterial.Active ? GlassMaterial.GlowBrush() : null };
         root.Children.Add(Panels.Docked(BuildTitleStrip(), Dock.Top));
         root.Children.Add(Panels.Docked(Shell.Nav(ShowPage, _nav), Dock.Left));
         root.Children.Add(content);
 
         // Mica only, never Acrylic: it is a flat tint of the wallpaper, so text on the ground keeps
         // its contrast. Windows 10 has no Mica and shows the solid ground.
-        GlassPreference.Refresh();
-        var glass = Themes.Active.Translucent && !GlassPreference.Opaque;
+        var glass = GlassMaterial.Active;
         TransparencyLevelHint = glass ? [WindowTransparencyLevel.Mica, WindowTransparencyLevel.None] : [WindowTransparencyLevel.None];
         Background = glass && ActualTransparencyLevel == WindowTransparencyLevel.Mica
             ? new SolidColorBrush(Tokens.Colors.Chassis, Tokens.Material.GlassGroundOpacity)
