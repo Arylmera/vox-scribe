@@ -61,7 +61,7 @@ public sealed class ChibiTests
         foreach (var phase in Enum.GetValues<PillPhase>())
             foreach (var now in Moments)
             {
-                Should.NotThrow(() => face.Update(new PillState(phase, 0.7, now, "CLEAN", "bonjour"), now), $"{mascot.Id} {phase}");
+                Should.NotThrow(() => face.Update(new PillState(phase, 0.7, now, PillMode.Clean, "bonjour"), now), $"{mascot.Id} {phase}");
             }
     });
 
@@ -70,7 +70,7 @@ public sealed class ChibiTests
     {
         foreach (var phase in Enum.GetValues<PillPhase>())
         {
-            face.Update(new PillState(phase, 0.6, TimeSpan.FromSeconds(4), "RAW", "bonjour"), TimeSpan.FromSeconds(1));
+            face.Update(new PillState(phase, 0.6, TimeSpan.FromSeconds(4), PillMode.Raw, "bonjour"), TimeSpan.FromSeconds(1));
             face.RecordDot.IsVisible.ShouldBe(phase == PillPhase.Recording, $"{mascot.Id} {phase}");
         }
     });
@@ -80,7 +80,7 @@ public sealed class ChibiTests
     {
         foreach (var phase in Enum.GetValues<PillPhase>())
         {
-            face.Update(new PillState(phase, 0.8, TimeSpan.FromSeconds(1), "CLEAN", "texte"), TimeSpan.FromSeconds(1));
+            face.Update(new PillState(phase, 0.8, TimeSpan.FromSeconds(1), PillMode.Clean, "texte"), TimeSpan.FromSeconds(1));
             var red = face.GetVisualDescendants().OfType<Control>()
                 .Where(c => !ReferenceEquals(c, face.RecordDot)
                     && Colours(c).Any(colour => DoctrineTests.IsRed(colour) && !IsClawdTerracotta(mascot, colour)))
@@ -92,7 +92,7 @@ public sealed class ChibiTests
     [AvaloniaFact]
     public void Characters_are_lit_in_relief_except_pixel_art_Clawd() => EachMascot((mascot, face) =>
     {
-        face.Update(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, "RAW", string.Empty), TimeSpan.Zero);
+        face.Update(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, PillMode.Raw, string.Empty), TimeSpan.Zero);
         var fills = face.GetVisualDescendants().OfType<Shape>().Select(s => s.Fill).ToList();
 
         if (mascot.Id == "clawd") fills.OfType<IGradientBrush>().ShouldBeEmpty("pixel art stays flat");
@@ -102,10 +102,10 @@ public sealed class ChibiTests
     [AvaloniaFact]
     public void The_bubble_speaks_only_when_there_is_something_to_say() => EachMascot((mascot, face) =>
     {
-        face.Update(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, "RAW", string.Empty), TimeSpan.Zero);
+        face.Update(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, PillMode.Raw, string.Empty), TimeSpan.Zero);
         face.Bubble.IsVisible.ShouldBeFalse(mascot.Id);
 
-        face.Update(new PillState(PillPhase.Recording, 0.4, TimeSpan.FromSeconds(2), "RAW", "bonjour"), TimeSpan.Zero);
+        face.Update(new PillState(PillPhase.Recording, 0.4, TimeSpan.FromSeconds(2), PillMode.Raw, "bonjour"), TimeSpan.Zero);
         face.Bubble.IsVisible.ShouldBeTrue(mascot.Id);
         string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)).ShouldContain("bonjour");
     });
@@ -113,13 +113,13 @@ public sealed class ChibiTests
     [AvaloniaFact]
     public void The_latency_shows_the_cleanup_split() => EachMascot((mascot, face) =>
     {
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "CLEAN", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Clean, string.Empty,
             Cleanup: TimeSpan.FromSeconds(0.7)), TimeSpan.Zero);
         var text = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         text.ShouldContain("1.2s", customMessage: mascot.Id);
         text.ShouldContain("0.7s", customMessage: mascot.Id);
 
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "EDIT", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Edit, string.Empty,
             Cleanup: TimeSpan.FromSeconds(0.7)), TimeSpan.Zero);
         string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))
             .ToLowerInvariant().ShouldNotContain("clean", customMessage: mascot.Id);
@@ -128,11 +128,11 @@ public sealed class ChibiTests
     [AvaloniaFact]
     public void A_clean_working_phase_says_clean_and_a_raw_one_does_not() => EachMascot((mascot, face) =>
     {
-        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), "RAW", "bonjour"), TimeSpan.Zero);
+        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), PillMode.Raw, "bonjour"), TimeSpan.Zero);
         string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))
             .ToLowerInvariant().ShouldNotContain("clean", customMessage: mascot.Id);
 
-        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), "CLEAN", "bonjour"), TimeSpan.Zero);
+        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), PillMode.Clean, "bonjour"), TimeSpan.Zero);
         string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))
             .ToLowerInvariant().ShouldContain("clean", customMessage: mascot.Id);
     });
@@ -141,7 +141,7 @@ public sealed class ChibiTests
     public void A_lingering_notice_keeps_its_subject() => EachMascot((mascot, face) =>
     {
         const string Notice = "Nothing was typed: the focused window refused the text, try again in a moment";
-        face.Update(new PillState(PillPhase.Notice, 0, TimeSpan.Zero, "RAW", Notice), TimeSpan.Zero);
+        face.Update(new PillState(PillPhase.Notice, 0, TimeSpan.Zero, PillMode.Raw, Notice), TimeSpan.Zero);
 
         face.GetVisualDescendants().OfType<TextBlock>()
             .First(t => t.TextTrimming == TextTrimming.CharacterEllipsis)
@@ -158,7 +158,7 @@ public sealed class ChibiTests
         ];
         foreach (var (phase, pose) in map)
         {
-            face.Update(new PillState(phase, 0, TimeSpan.Zero, "RAW", string.Empty), TimeSpan.Zero);
+            face.Update(new PillState(phase, 0, TimeSpan.Zero, PillMode.Raw, string.Empty), TimeSpan.Zero);
             face.Pose.ShouldBe(pose, mascot.Id);
         }
     });
@@ -187,13 +187,13 @@ public sealed class ChibiTests
 
     private static int ShapesIn(ChibiFace face, PillPhase phase)
     {
-        face.Update(new PillState(phase, 0.5, TimeSpan.Zero, "RAW", string.Empty), TimeSpan.Zero);
+        face.Update(new PillState(phase, 0.5, TimeSpan.Zero, PillMode.Raw, string.Empty), TimeSpan.Zero);
         return face.GetVisualDescendants().OfType<Shape>().Count();
     }
 
     private static string TextIn(ChibiFace face, PillPhase phase)
     {
-        face.Update(new PillState(phase, 0.5, TimeSpan.Zero, "RAW", string.Empty), TimeSpan.Zero);
+        face.Update(new PillState(phase, 0.5, TimeSpan.Zero, PillMode.Raw, string.Empty), TimeSpan.Zero);
         return string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
     }
 

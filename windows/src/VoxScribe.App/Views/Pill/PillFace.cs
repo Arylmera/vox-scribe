@@ -28,16 +28,39 @@ internal enum PillPhase
     Idle,
 }
 
+/// <summary>What becomes of the dictation in progress.</summary>
+/// <remarks>
+/// A face lists every value with no default arm: a mode added here fails the build until each
+/// face has its words. CS8524, the warning about values with no name, is off for that reason.
+/// </remarks>
+internal enum PillMode
+{
+    /// <summary>Typed as heard.</summary>
+    Raw,
+
+    /// <summary>Tidied, then typed.</summary>
+    Clean,
+
+    /// <summary>Sent to the command window.</summary>
+    Cmd,
+
+    /// <summary>Rewrites the selection.</summary>
+    Edit,
+
+    /// <summary>Sent to an Orca chat.</summary>
+    Orca,
+}
+
 /// <summary>One display frame for a pill face.</summary>
 /// <param name="Phase">What is happening.</param>
 /// <param name="Level">Input level, 0–1, already perceptual (gain + sqrt).</param>
 /// <param name="Elapsed">Utterance time; the latency in <see cref="PillPhase.Latency"/>.</param>
-/// <param name="Mode">"RAW", "CLEAN", "CMD" or "EDIT".</param>
+/// <param name="Mode">Where the text goes, and whether it is tidied.</param>
 /// <param name="Text">Preview or notice text, untruncated; faces show its tail on one line.</param>
 /// <param name="Cleanup">Cleanup time, in <see cref="PillPhase.Latency"/> after a cleaned dictation; null otherwise.</param>
 /// <param name="CleanupFailed">True when that cleanup fell back to the raw text.</param>
 internal readonly record struct PillState(
-    PillPhase Phase, double Level, TimeSpan Elapsed, string Mode, string Text,
+    PillPhase Phase, double Level, TimeSpan Elapsed, PillMode Mode, string Text,
     TimeSpan? Cleanup = null, bool CleanupFailed = false);
 
 /// <summary>
@@ -156,13 +179,16 @@ internal abstract class PillFace : Border
     protected static string Seconds(TimeSpan t) =>
         string.Create(CultureInfo.InvariantCulture, $"{t.TotalSeconds:0.0}s");
 
+    /// <summary>"RAW", "CLEAN", "CMD", "EDIT" or "ORCA".</summary>
+    protected static string ModeTag(PillMode mode) => mode.ToString().ToUpperInvariant();
+
     /// <summary>The timer slot: the latency once done, the clock otherwise.</summary>
     protected static string Timer(PillState s) => s.Phase == PillPhase.Latency ? Seconds(s.Elapsed) : Clock(s.Elapsed);
 
     /// <summary>" · clean 0.7s" / " · edit 0.7s" or " · clean failed", in the latency phase of a cleaned dictation; empty otherwise.</summary>
     protected static string CleanupTail(PillState s) =>
         s.Phase != PillPhase.Latency || s.Cleanup is not { } c ? string.Empty
-        : " · " + (s.Mode == "EDIT" ? "edit" : "clean") + (s.CleanupFailed ? " failed" : " " + Seconds(c));
+        : " · " + (s.Mode == PillMode.Edit ? "edit" : "clean") + (s.CleanupFailed ? " failed" : " " + Seconds(c));
 
     /// <summary>
     /// "1.2s · raw/clean/cmd" normally; in the latency phase of a cleaned dictation, the mode

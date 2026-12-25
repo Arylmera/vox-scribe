@@ -140,7 +140,7 @@ public sealed class PhaseTwoViewTests
     [Fact]
     public void Each_phase_is_announced_and_idle_is_silent()
     {
-        static string? Say(PillPhase phase) => HudWindow.Announcement(new PillState(phase, 0, default, "RAW", "gateway down"));
+        static string? Say(PillPhase phase) => HudWindow.Announcement(new PillState(phase, 0, default, PillMode.Raw, "gateway down"));
         Say(PillPhase.Recording).ShouldBe("Recording");
         Say(PillPhase.Notice).ShouldBe("gateway down");
         Say(PillPhase.Idle).ShouldBeNull();
@@ -158,7 +158,7 @@ public sealed class PhaseTwoViewTests
             foreach (var mascot in Mascots.All)
             {
                 var face = mascot.Create(Colors.Teal);
-                var state = new PillState(PillPhase.Working, 0, default, "RAW", string.Empty);
+                var state = new PillState(PillPhase.Working, 0, default, PillMode.Raw, string.Empty);
                 string At(double seconds)
                 {
                     face.Update(state, TimeSpan.FromSeconds(seconds));

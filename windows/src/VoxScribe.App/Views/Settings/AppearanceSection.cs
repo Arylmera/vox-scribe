@@ -259,7 +259,7 @@ internal static class AppearanceSection
         {
             var face = mascot.Create(accent);
             face.IsHitTestVisible = false;
-            face.Update(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, "RAW", string.Empty), TimeSpan.Zero);
+            face.Update(new PillState(PillPhase.Idle, 0, TimeSpan.Zero, PillMode.Raw, string.Empty), TimeSpan.Zero);
             preview = new Viewbox { Width = Tokens.Material.MascotPreviewSize, Height = Tokens.Material.MascotPreviewSize, Child = face };
         }
 

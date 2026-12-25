@@ -156,11 +156,11 @@ public sealed class HudWindow : Window
         _faceStale = true;
     }
 
-    private string Mode() =>
-        _engine.CommandThisUtterance ? "CMD"
-        : _engine.OrcaThisUtterance ? "ORCA"
-        : _engine.EditThisUtterance ? "EDIT"
-        : _engine.CleaningThisUtterance ? "CLEAN" : "RAW";
+    private PillMode Mode() =>
+        _engine.CommandThisUtterance ? PillMode.Cmd
+        : _engine.OrcaThisUtterance ? PillMode.Orca
+        : _engine.EditThisUtterance ? PillMode.Edit
+        : _engine.CleaningThisUtterance ? PillMode.Clean : PillMode.Raw;
 
     private PillFace CreateFace()
     {

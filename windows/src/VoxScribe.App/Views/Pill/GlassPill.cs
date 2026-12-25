@@ -60,7 +60,7 @@ internal sealed class GlassPill : PillFace
         _dot.IsVisible = recording;
         _meter.IsVisible = recording || working;
         _meter.Push(recording ? state.Level : 0, working);
-        _meta.Text = ShortTimerLine(state, state.Mode.ToLowerInvariant());
+        _meta.Text = ShortTimerLine(state, state.Mode.ToString().ToLowerInvariant());
 
         var open = HasPreview(state);
         if (open)
@@ -74,7 +74,7 @@ internal sealed class GlassPill : PillFace
             _line.Text = state.Phase switch
             {
                 PillPhase.Recording => "Listening",
-                PillPhase.Working => state.Mode switch { "CLEAN" => "Polishing", "EDIT" => "Editing", _ => "Transcribing" },
+                PillPhase.Working => state.Mode switch { PillMode.Raw or PillMode.Cmd or PillMode.Orca => "Transcribing", PillMode.Clean => "Polishing", PillMode.Edit => "Editing" },
                 _ => "Done",
             };
         }

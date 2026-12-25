@@ -11,8 +11,6 @@ namespace VoxScribe.AppTests;
 /// <summary>The words each face shows for each mode: recording, then working, then done, then done after a cleanup.</summary>
 public sealed class PillModeTests
 {
-    private static readonly string[] Modes = ["RAW", "CLEAN", "CMD", "EDIT", "ORCA"];
-
     private const string Expected = """
         paper RAW: 0:02 · raw / listening | 0:02 · raw / transcribing… | 2.0s · raw / done | 2.0s · clean 1.0s / done
         paper CLEAN: 0:02 · clean / listening | 0:02 · clean / tidying… | 2.0s · clean / done | 2.0s · clean 1.0s / done
@@ -74,7 +72,7 @@ public sealed class PillModeTests
 
     private static IEnumerable<string> Words(string name, Func<PillFace> create)
     {
-        foreach (var mode in Modes)
+        foreach (var mode in Enum.GetValues<PillMode>())
         {
             var face = create();
             var window = new Window { Content = face };
@@ -87,7 +85,7 @@ public sealed class PillModeTests
                 new(PillPhase.Latency, 0, elapsed, mode, string.Empty),
                 new(PillPhase.Latency, 0, elapsed, mode, string.Empty, TimeSpan.FromSeconds(1)),
             ];
-            yield return $"{name} {mode}: " + string.Join(" | ", states.Select(state =>
+            yield return $"{name} {mode.ToString().ToUpperInvariant()}: " + string.Join(" | ", states.Select(state =>
             {
                 face.Update(state);
                 return string.Join(" / ", face.GetVisualDescendants().OfType<TextBlock>()
