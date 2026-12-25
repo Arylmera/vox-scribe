@@ -206,7 +206,9 @@ public sealed class PhaseTwoViewTests
             };
             AutomationProperties.GetLiveSetting(line).ShouldBe(AutomationLiveSetting.Assertive);
 
+            // Read by another window first: the pill must still see the change.
             GlassPreference.Read = () => true;
+            GlassPreference.Refresh();
             engine.BeginDictation();
             for (var i = 0; i < 100 && spoken.Count == 0; i++)
             {

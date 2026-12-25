@@ -1,7 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
-using Avalonia.Media.Imaging;
+using Avalonia.Media;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -37,6 +37,14 @@ foreach (var dark in new[] { false, true })
         window.Transitions = null;
         window.Opacity = 1;
 
+        // Twice the size through layout: the normal renderer draws it, as on a real screen. A 192 dpi
+        // RenderTargetBitmap draws what sits in a box shadow at double size.
+        const double scale = 2;
+        var content = (Control)window.Content!;
+        window.Content = null;
+        window.Content = new LayoutTransformControl { LayoutTransform = new ScaleTransform(scale, scale), Child = content };
+        (window.Width, window.Height) = (window.Width * scale, window.Height * scale);
+
         // Every theme's home for the gallery; the full tour in the default theme only.
         var pages = theme.Id == Themes.DefaultId
             ? new[] { AppPage.Home, AppPage.History, AppPage.Dictionary, AppPage.Settings }
@@ -65,14 +73,9 @@ static void Settle()
     }
 }
 
-static void Save(Visual visual, string path)
+static void Save(Window window, string path)
 {
-    const double scale = 2;
-    var size = visual.Bounds.Size;
-    using var bitmap = new RenderTargetBitmap(
-        new PixelSize((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale)),
-        new Vector(96 * scale, 96 * scale));
-    bitmap.Render(visual);
+    using var bitmap = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("Nothing was rendered.");
     bitmap.Save(path);
     Console.WriteLine(Path.GetFileName(path));
 }

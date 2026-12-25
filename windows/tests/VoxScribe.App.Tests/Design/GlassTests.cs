@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Shouldly;
 using VoxScribe.App.Design;
@@ -96,10 +97,40 @@ public sealed class GlassTests
             Themes.Apply(theme, null, true);
             GlassPreference.Opaque = false;
             GlassPreference.Read = () => opaque;
-            var window = new MainWindow();
+            var window = new MainWindow { ExitAllowed = true };
             window.Show();
             var nav = window.GetVisualDescendants().OfType<Border>().First(b => b.Width == Themes.Active.NavWidth);
             (((SolidColorBrush)nav.Background!).Color.A < 255).ShouldBe(seeThrough);
+            window.Close();
+        }
+        finally
+        {
+            GlassPreference.Read = read;
+            GlassPreference.Opaque = false;
+            Themes.Apply(Themes.DefaultId, null, false);
+        }
+    }
+
+    [AvaloniaFact]
+    public void An_open_window_turns_solid_as_a_whole_when_the_Windows_switch_changes()
+    {
+        var read = GlassPreference.Read;
+        try
+        {
+            Themes.Apply("glass", null, true);
+            GlassPreference.Read = () => false;
+            var window = new MainWindow { ExitAllowed = true };
+            window.Show();
+            byte Nav() => ((SolidColorBrush)window.GetVisualDescendants().OfType<Border>()
+                .First(b => b.Width == Themes.Active.NavWidth).Background!).Color.A;
+            Nav().ShouldBeLessThan((byte)255);
+
+            GlassPreference.Read = () => true;
+            GlassPreference.Refresh();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Nav().ShouldBe((byte)255);
             window.Close();
         }
         finally

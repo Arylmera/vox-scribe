@@ -87,6 +87,7 @@ public sealed class MainWindow : Window
         // Posted: Changed can fire from inside a click handler on the Appearance tab.
         _onThemeChanged = (_, _) => Dispatcher.UIThread.Post(Rebuild);
         Themes.Changed += _onThemeChanged;
+        GlassPreference.Changed += _onThemeChanged;
         Rebuild();
 
         Opacity = Tokens.Motion.FadeInFrom;
@@ -245,6 +246,7 @@ public sealed class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         Themes.Changed -= _onThemeChanged;
+        GlassPreference.Changed -= _onThemeChanged;
         base.OnClosed(e);
     }
 }

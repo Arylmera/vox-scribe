@@ -91,6 +91,9 @@ public sealed class HudWindow : Window
 
         // Swapped only between dictations: a theme or mascot change never repaints one in progress.
         Themes.Changed += OnThemeChanged;
+
+        // The main window reads the switch too, and may be the one to find it changed.
+        GlassPreference.Changed += OnThemeChanged;
         settings.Changed += OnSettingsChanged;
 
         // The anchor (bottom-left corner) follows wherever the window actually is, however it
@@ -126,6 +129,7 @@ public sealed class HudWindow : Window
         {
             _timerTick.Stop();
             Themes.Changed -= OnThemeChanged;
+            GlassPreference.Changed -= OnThemeChanged;
             settings.Changed -= OnSettingsChanged;
             engine.Completed -= OnEngineCompleted;
         };
@@ -296,7 +300,7 @@ public sealed class HudWindow : Window
         if (recording && !_clock.IsRunning)
         {
             // Faces read these when they are built.
-            if (RefreshPreferences()) Rebuild();
+            if (RefreshPreferences() || _faceStale) Rebuild();
             _clock.Restart();
         }
 
