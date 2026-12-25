@@ -39,9 +39,9 @@ public sealed record SettingsData
 
     /// <summary>
     /// Toggle mode only: seconds of silence, once speech was heard, that end a dictation.
-    /// 0 turns it off. Default 3.
+    /// 0 turns it off. Default 3. A setter for the reason given on <see cref="DictationSoundVolume"/>.
     /// </summary>
-    public int AutoStopSilenceSeconds { get; init; } = 3;
+    public int AutoStopSilenceSeconds { get; set; } = 3;
 
     /// <summary>
     /// Holds <see cref="VoiceChatMuter.Key"/> down while recording, for a voice chat with a

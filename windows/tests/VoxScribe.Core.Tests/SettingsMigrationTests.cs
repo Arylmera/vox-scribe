@@ -42,6 +42,22 @@ public sealed class SettingsMigrationTests
             d => d.EditKeys.ShouldBeNull(),
             d => d.EditModel.ShouldBeNull());
 
+    /// <summary>The generated reader writes 0 to an init property that the file does not name.</summary>
+    [Fact]
+    public void Auto_stop_keeps_its_default_in_a_file_from_before_it()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"vox-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, """{ "PushToTalkToggle": true }""");
+        try
+        {
+            new AppSettings(path).Data.AutoStopSilenceSeconds.ShouldBe(3);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     /// <summary>Off is 0, not the default — it must be written out, or a restart turns it back on.</summary>
     [Fact]
     public void Auto_stop_off_survives_a_restart()
