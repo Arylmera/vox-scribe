@@ -198,6 +198,71 @@ public sealed class RollingCleanupTests
     }
 
     [Fact]
+    public async Task After_a_silence_the_next_attempts_are_short_until_the_model_answers()
+    {
+        var waits = new List<bool>();
+        var silent = true;
+        var rolling = new RollingCleanup(async (text, token) =>
+        {
+            if (waits.Count == 0)
+            {
+                waits.Add(token.CanBeCanceled && token.IsCancellationRequested);
+                return new CleanupOutcome(text, Succeeded: false, Answered: false);
+            }
+
+            if (silent)
+            {
+                try { await Task.Delay(TimeSpan.FromSeconds(20), token); }
+                catch (OperationCanceledException) { waits.Add(true); }
+                return new CleanupOutcome(text, Succeeded: false, Answered: false);
+            }
+
+            await Task.Delay(1, token);
+            return new CleanupOutcome("Un deux trois.", Succeeded: true);
+        }, afterSilence: TimeSpan.FromMilliseconds(300));
+
+        await SayAsync(rolling, "un", "deux").WaitAsync(TimeSpan.FromSeconds(10));
+        waits.ShouldBe([false, true]);
+        rolling.Text.ShouldBe("un deux");
+
+        silent = false;
+        await SayAsync(rolling, "trois");
+        rolling.Text.ShouldBe("Un deux trois.");
+    }
+
+    [Fact]
+    public async Task One_answer_after_a_silence_gives_the_model_its_full_time_back()
+    {
+        var hurried = new List<bool>();
+        var rolling = new RollingCleanup((text, token) =>
+        {
+            // With no limit the source behind the token never fires; with one it does, well inside a second.
+            hurried.Add(token.WaitHandle.WaitOne(hurried.Count > 0 ? 1000 : 0));
+            return Task.FromResult(hurried.Count == 1
+                ? new CleanupOutcome(text, Succeeded: false, Answered: false)
+                : new CleanupOutcome(text, Succeeded: true));
+        }, afterSilence: TimeSpan.FromMilliseconds(100));
+
+        await SayAsync(rolling, "un");
+        await SayAsync(rolling, "deux");
+        await SayAsync(rolling, "trois");
+
+        hurried[^1].ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_model_that_ignores_the_limit_is_not_waited_for()
+    {
+        var rolling = new RollingCleanup(
+            (_, _) => new TaskCompletionSource<CleanupOutcome>().Task, limit: TimeSpan.FromMilliseconds(50));
+
+        await SayAsync(rolling, "un").WaitAsync(TimeSpan.FromSeconds(10));
+
+        rolling.Text.ShouldBe("un");
+        rolling.Unanswered.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_repair_that_throws_leaves_the_words_as_heard()
     {
         var rolling = new RollingCleanup((_, _) => throw new InvalidOperationException());

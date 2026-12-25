@@ -14,9 +14,16 @@ namespace VoxScribe.Core;
 /// </remarks>
 /// <param name="clean">The repair pass. It never throws.</param>
 /// <param name="changed">Called after each repair, one at a time. The next repair waits for it.</param>
+/// <param name="limit">The longest wait for one repair; null leaves it to <paramref name="clean"/>.</param>
+/// <param name="afterSilence">The longest wait once the model missed an answer, until it gives one. 5 seconds by default.</param>
 public sealed class RollingCleanup(
-    Func<string, CancellationToken, Task<CleanupOutcome>> clean, Func<Task>? changed = null)
+    Func<string, CancellationToken, Task<CleanupOutcome>> clean, Func<Task>? changed = null,
+    TimeSpan? limit = null, TimeSpan? afterSilence = null)
 {
+    // Each attempt sends every phrase still in line, so its own timeout would grow with the dictation.
+    private readonly TimeSpan _afterSilence = afterSilence ?? TimeSpan.FromSeconds(5);
+    private TimeSpan _limit = limit ?? Timeout.InfiniteTimeSpan;
+
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // The end of a sentence that is not the end of the text. The point of "2. " in a list is not one.
@@ -102,6 +109,7 @@ public sealed class RollingCleanup(
             }
 
             var outcome = await AskAsync(input).ConfigureAwait(false);
+            _limit = outcome.Answered ? limit ?? Timeout.InfiniteTimeSpan : _afterSilence;
             lock (_lock)
             {
                 // Without an answer the phrases stay in line for the next attempt. Not now: after
@@ -130,9 +138,11 @@ public sealed class RollingCleanup(
     {
         try
         {
-            var repair = clean(input, CancellationToken.None);
-            await Task.WhenAny(repair, _stopped.Task).ConfigureAwait(false);
-            if (!_stopped.Task.IsCompleted) return await repair.ConfigureAwait(false);
+            using var timeout = new CancellationTokenSource(_limit);
+            var repair = clean(input, timeout.Token);
+            await Task.WhenAny(repair, _stopped.Task, Task.Delay(Timeout.InfiniteTimeSpan, timeout.Token)).ConfigureAwait(false);
+            if (repair.IsCompleted && !_stopped.Task.IsCompleted) return await repair.ConfigureAwait(false);
+            await timeout.CancelAsync().ConfigureAwait(false);
         }
         catch (Exception)
         {
