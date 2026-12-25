@@ -69,7 +69,7 @@ because it costs a model call.
 
 **The space between dictations is guessed only when the caret cannot be read.** `TextJoin` uses the
 text UI Automation returns. Where an app hides it, `_lastTyped` stands in until a key is pressed
-(`KeyTyped`). A mouse click is not seen. Undo counts the added space, because the journal holds what
+(`KeyTyped`, which ignores Shift and the other keys that move no caret). A mouse click is not seen. Undo counts the added space, because the journal holds what
 was typed; History holds what was said.
 
 **The mascot window is not click-through, the pill window is.** Same `HudWindow`, two modes.
