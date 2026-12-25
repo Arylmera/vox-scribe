@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using VoxScribe.Abstractions;
 using VoxScribe.Dictionary;
@@ -707,7 +708,10 @@ public sealed class DictationEngine : IAsyncDisposable
         return _rolling?.FinishAsync() ?? Task.CompletedTask;
     }
 
-    /// <summary>How long a phrase about to be typed while the user speaks may wait for its cleanup.</summary>
+    /// <summary>
+    /// How long after it was said a phrase typed while the user speaks may still wait for its cleanup.
+    /// Counted from then, not from its turn, so waits do not add up from one phrase to the next.
+    /// </summary>
     public TimeSpan PhraseLimit { get; set; } = TimeSpan.FromSeconds(3);
 
     /// <summary>Cleans one raw phrase before it is typed as it lands; null when none ran.</summary>
@@ -720,14 +724,21 @@ public sealed class DictationEngine : IAsyncDisposable
     /// The repair of a raw phrase that <see cref="AutoCleanup"/> picks in <i>as you speak</i> mode, or
     /// the phrase itself. Any other phrase is typed with no wait.
     /// </summary>
-    private async Task<string> CleanBeforeTypingAsync(string phrase)
+    private async Task<string> CleanBeforeTypingAsync(string phrase, long saidAt)
     {
         // A model that did not answer holds up one phrase, not each one after it.
         if (!AutoCleanup || Cleanup is not { } cleanup || _mode != UtteranceMode.Dictation || _phrase is { Unanswered: true }
             || !SpokenText.NeedsCleanup(phrase) || SpokenText.CorrectsWhatCameBefore(phrase)
             || ExpandSnippet?.Invoke(_heard) is not null) return phrase;
 
-        var cleaning = new RollingCleanup(cleanup, limit: PhraseLimit);
+        var left = PhraseLimit - Stopwatch.GetElapsedTime(saidAt);
+        if (left <= TimeSpan.Zero)
+        {
+            _phraseFailed = true;
+            return phrase;
+        }
+
+        var cleaning = new RollingCleanup(cleanup, limit: left);
         _phrase = cleaning;
         if (_cancelled) return phrase;
 
@@ -1308,6 +1319,8 @@ public sealed class DictationEngine : IAsyncDisposable
 
     private async Task<Segment> TranscribeSegmentAsync(Task previous, ReadOnlyMemory<float> piece)
     {
+        var saidAt = Stopwatch.GetTimestamp();
+
         // Strictly one at a time and strictly in order: the segments have to be joined in the
         // order they were spoken, and the local engine already uses every core it wants — two
         // inferences at once make both of them slower.
@@ -1351,7 +1364,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
             if (InjectIncrementally)
             {
-                corrected = await CleanBeforeTypingAsync(corrected).ConfigureAwait(false);
+                corrected = await CleanBeforeTypingAsync(corrected, saidAt).ConfigureAwait(false);
                 if (_cancelled) return Segment.Empty;
                 _heard = before + separator + corrected;
 

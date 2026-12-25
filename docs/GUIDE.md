@@ -35,7 +35,7 @@ once more as a whole at the end.
 they need it*): the raw shortcut then calls the model only for a dictation with a filler, a repeated
 word, a spoken correction or a number in words. A fixed rule on this PC decides. All the others are
 typed as heard, with no wait. With *as you speak*, only the phrase that needs it waits for its
-cleanup, 3 seconds at most. A phrase that corrects words already typed ("no, Monday instead") stays
+cleanup, until 3 seconds after you said it at most. A phrase that corrects words already typed ("no, Monday instead") stays
 as heard, because typed text is never taken back.
 
 **Edit mode.** Select text anywhere, hold the edit shortcut (Settings → SHORTCUTS → EDIT, not

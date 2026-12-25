@@ -231,6 +231,29 @@ public sealed class RollingCleanupTests
     }
 
     [Fact]
+    public async Task After_two_misses_only_the_new_phrase_is_asked_for_and_no_word_is_lost()
+    {
+        var asked = new List<string>();
+        var rolling = new RollingCleanup((text, _) =>
+        {
+            asked.Add(text);
+            return Task.FromResult(asked.Count < 3
+                ? new CleanupOutcome(text, Succeeded: false, Answered: false)
+                : new CleanupOutcome(text.Replace("quatre", "4", StringComparison.Ordinal), Succeeded: true));
+        });
+
+        await SayAsync(rolling, "Un.", "Deux.");
+        rolling.Unanswered.ShouldBeTrue();
+        await SayAsync(rolling, "Trois.", "quatre.");
+
+        asked[1].ShouldBe("Un. Deux.");
+        asked[2].ShouldBe("Deux. Trois.");
+        rolling.Unanswered.ShouldBeFalse();
+        rolling.Text.ShouldBe("Un. Deux. Trois. 4.");
+        rolling.Failed.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task One_answer_after_a_silence_gives_the_model_its_full_time_back()
     {
         var hurried = new List<bool>();
@@ -499,10 +522,32 @@ public sealed class RollingCleanupTests
             (_, _) => new TaskCompletionSource<CleanupOutcome>().Task, engine =>
             {
                 LiveAuto(engine);
-                engine.PhraseLimit = TimeSpan.FromMilliseconds(50);
+                engine.PhraseLimit = TimeSpan.FromMilliseconds(300);
             }, cleanKey: false);
 
         string.Concat(injector.Injected).ShouldBe("euh un. deux fin.");
+        result!.CleanupFailed.ShouldBe(true);
+    }
+
+    [Fact]
+    public async Task While_you_speak_the_waits_of_several_phrases_do_not_add_up()
+    {
+        var asked = 0;
+        string[] heard = [.. Enumerable.Range(0, 10).Select(i => $"euh mot{(char)('a' + i)}.")];
+        var (_, injector, result) = await DictateAsync(heard,
+            async (text, _) =>
+            {
+                asked++;
+                await Task.Delay(200, CancellationToken.None);
+                return new CleanupOutcome(text, Succeeded: true);
+            }, engine =>
+            {
+                LiveAuto(engine);
+                engine.PhraseLimit = TimeSpan.FromMilliseconds(700);
+            }, cleanKey: false);
+
+        asked.ShouldBeLessThan(heard.Length);
+        string.Concat(injector.Injected).ShouldBe(string.Join(' ', heard));
         result!.CleanupFailed.ShouldBe(true);
     }
 
@@ -513,7 +558,7 @@ public sealed class RollingCleanupTests
             (_, _) => new TaskCompletionSource<CleanupOutcome>().Task, e =>
             {
                 LiveAuto(e);
-                e.PhraseLimit = Timeout.InfiniteTimeSpan;
+                e.PhraseLimit = TimeSpan.FromMinutes(10);
             }, cleanKey: false, cancel: true).WaitAsync(TimeSpan.FromSeconds(30));
 
         engine.State.ShouldBe(DictationState.Idle);

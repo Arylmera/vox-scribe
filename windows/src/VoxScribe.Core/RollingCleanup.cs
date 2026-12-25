@@ -40,6 +40,7 @@ public sealed class RollingCleanup(
     private string _waiting = string.Empty;
     private Task _work = Task.CompletedTask;
     private bool _working;
+    private bool _silent;
     private bool _settledRaw;
     private bool _openRaw;
 
@@ -64,10 +65,10 @@ public sealed class RollingCleanup(
         get { lock (_lock) return _settledRaw || _openRaw || _waiting.Length > 0; }
     }
 
-    /// <summary>Whether phrases are left because the model did not answer. The next phrase asks for them again.</summary>
+    /// <summary>Whether the model did not answer the last time it was asked. The next phrase asks again.</summary>
     public bool Unanswered
     {
-        get { lock (_lock) return _waiting.Length > 0; }
+        get { lock (_lock) return _silent; }
     }
 
     /// <summary>Adds a phrase. Phrases that arrive during a repair go together into the next one.</summary>
@@ -116,10 +117,15 @@ public sealed class RollingCleanup(
                 // release, each attempt would be one more timeout to wait for.
                 if (!outcome.Answered || _stopped.Task.IsCompleted)
                 {
+                    // A second miss in a row: the text in line may be too long for the short limit, so it
+                    // stays as heard and the next attempt asks for the new phrase only.
+                    if (_silent && !_stopped.Task.IsCompleted) Take(phrase, input, outcome);
+                    _silent = !outcome.Answered;
                     _working = false;
                     return;
                 }
 
+                _silent = false;
                 Take(phrase, input, outcome);
             }
 
