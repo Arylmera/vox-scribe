@@ -178,7 +178,7 @@ public sealed class UiAutomationFocusAnchor : IFocusAnchor
             return found == IntPtr.Zero ? null : new Target(found, null);
         }, cancellationToken);
 
-        var finished = await Task.WhenAny(work, Task.Delay(CaptureTimeout, cancellationToken))
+        var finished = await Task.WhenAny(work, Task.Delay(FindTimeout, cancellationToken))
             .ConfigureAwait(false);
 
         return finished == work && work.Status == TaskStatus.RanToCompletion ? work.Result : null;
@@ -212,7 +212,7 @@ public sealed class UiAutomationFocusAnchor : IFocusAnchor
             return new Target(hwnd, element);
         }, cancellationToken);
 
-        var finished = await Task.WhenAny(work, Task.Delay(FindTimeout, cancellationToken))
+        var finished = await Task.WhenAny(work, Task.Delay(CaptureTimeout, cancellationToken))
             .ConfigureAwait(false);
 
         return finished == work && work.Status == TaskStatus.RanToCompletion ? work.Result : null;
