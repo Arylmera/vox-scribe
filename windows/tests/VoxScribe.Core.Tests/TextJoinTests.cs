@@ -141,6 +141,19 @@ public sealed class TextJoinTests
     }
 
     [Fact]
+    public async Task A_snippet_replacing_its_phrase_keeps_the_space_where_the_text_is_hidden()
+    {
+        var hotkey = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        await using var engine = Build(hotkey, injector, new FakeInsertionPoint(new(1, null, false)), incremental: true);
+
+        await DictateAsync(hotkey, engine);
+        engine.ExpandSnippet = _ => "Bloc";
+        await DictateAsync(hotkey, engine);
+        injector.Injected.ShouldBe(["Bonjour.", " Bonjour.", " Bloc"]);
+    }
+
+    [Fact]
     public async Task A_snippet_replacing_its_phrase_follows_what_stood_before_the_phrase()
     {
         var hotkey = new FakeHotkeySource();

@@ -54,6 +54,7 @@ public static class SpokenText
     private static readonly (Regex Find, string Write)[] Rewrites =
     [
         (new(@"^[ \t]*(\d+[.)]|[-*•])[ \t]+", Options | RegexOptions.Multiline, MatchTimeout), ""),
+        (new(@"(?<=\d ?h ?|\d:)00(?!\d)", Options, MatchTimeout), ""),
         (new(@"(?<![\p{L}])can['’]?t(?![\p{L}])|(?<![\p{L}])cannot(?![\p{L}])", Options, MatchTimeout), "can not"),
         (new(@"(?<![\p{L}])won['’]t(?![\p{L}])", Options, MatchTimeout), "will not"),
         (new(@"n['’]t(?![\p{L}])", Options, MatchTimeout), " not"),
@@ -156,9 +157,14 @@ public static class SpokenText
             if (char.IsAsciiDigit(word[0]))
             {
                 i++;
-                var digits = decimal.TryParse(word.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
-                    ? Write(Scaled(value, words, ref i))
-                    : word;
+                var digits = word.Replace(',', '.');
+                if (decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value))
+                {
+                    // Version 1.10 is not version 1.1, so a decimal keeps its digits as written.
+                    var scaled = Scaled(value, words, ref i);
+                    if (scaled != value || !digits.Contains('.')) digits = Write(scaled);
+                }
+
                 tokens.Add(new Token(digits, IsNumber: true));
             }
             else if (Small.ContainsKey(word) || Scales.ContainsKey(word))
@@ -304,11 +310,12 @@ public static class SpokenText
     public static bool DropsNumber(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired, string repairedText)
     {
         var written = Numbers(repaired);
-        written.UnionWith(ListNumber.Matches(repairedText).Select(m => m.Groups[1].Value));
+        var items = ListItem.Matches(repairedText).Select(m => (m.Groups[1].Value, m.Groups[2].Value.ToLowerInvariant())).ToHashSet();
 
         for (var i = 0; i < spoken.Count; i++)
         {
             if (!spoken[i].IsNumber || written.Contains(spoken[i].Text)) continue;
+            if (i + 1 < spoken.Count && items.Contains((spoken[i].Text, spoken[i + 1].Text))) continue;
             if (spoken[i].Text == "0" && i + 1 < spoken.Count && spoken[i + 1].IsNumber) continue;
             if (Year(spoken, i) is { } ends && written.Contains(ends)) continue;
             if (Year(spoken, i + 1) is { } starts && written.Contains(starts)) continue;
@@ -318,7 +325,8 @@ public static class SpokenText
         return false;
     }
 
-    private static readonly Regex ListNumber = new(@"^[ \t]*(\d+)[.)][ \t]", Options | RegexOptions.Multiline, MatchTimeout);
+    /// <summary>A list item's number and its first word, which followed the number when it was said.</summary>
+    private static readonly Regex ListItem = new(@"^[ \t]*(\d+)[.)][ \t]+(\p{L}+)", Options | RegexOptions.Multiline, MatchTimeout);
 
     /// <summary>Whether <paramref name="repaired"/> says yes, I or you where <paramref name="spoken"/> did not.</summary>
     public static bool AddsStance(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired) =>
@@ -328,18 +336,38 @@ public static class SpokenText
     public static bool ChangesNegation(IReadOnlyList<Token> spoken, IReadOnlyList<Token> repaired) =>
         Refusals(spoken) != Refusals(repaired);
 
-    private static int Refusals(IReadOnlyList<Token> tokens)
+    private static int Refusals(IReadOnlyList<Token> said)
     {
+        var tokens = WithoutRepeats(said);
         var count = 0;
         for (var i = 0; i < tokens.Count; i++)
         {
             var word = tokens[i].Text;
             var no = Negations.Contains(word)
-                || (word == "plus" && Enumerable.Range(1, 3).Any(back => i >= back && tokens[i - back].Text is "ne" or "n"));
-            if (no && (i == 0 || tokens[i - 1].Text != word)) count++;   // "non non" is one no
+                || (word is "plus" or "personne" && Enumerable.Range(1, 3).Any(back => i >= back && tokens[i - back].Text is "ne" or "n"));
+            if (no) count++;
         }
 
         return count;
+    }
+
+    /// <summary>"c'est pas c'est pas grave" says no once: drops up to four words said twice in a row.</summary>
+    private static List<Token> WithoutRepeats(IReadOnlyList<Token> tokens)
+    {
+        var kept = new List<Token>(tokens.Count);
+        foreach (var token in tokens)
+        {
+            kept.Add(token);
+            for (var size = 1; size <= 4 && size * 2 <= kept.Count; size++)
+            {
+                var start = kept.Count - size;
+                if (!Enumerable.Range(start, size).All(k => kept[k].Text == kept[k - size].Text)) continue;
+                kept.RemoveRange(start, size);
+                break;
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>
@@ -378,24 +406,32 @@ public static class SpokenText
     {
         int? firstMarker = null;
         var afterMarker = from;
+        var abandoned = 0;
+        var pending = 0;
         var onlyNo = true;
         for (var i = from; i < to;)
         {
             var marker = Markers.FirstOrDefault(m => i + m.Length <= to
                 && m.Select((word, k) => spoken[i + k].Text == word).All(same => same));
+
+            // "du thé et non du café", "time but no money" correct nothing.
+            if (marker is ["non"] or ["no"] && i > 0 && spoken[i - 1].Text is "et" or "mais" or "and" or "but") marker = null;
             if (marker is null)
             {
+                pending++;
                 i++;
                 continue;
             }
 
             firstMarker ??= i;
+            abandoned += pending;
+            pending = 0;
             onlyNo &= marker is ["non"] or ["no"];
             i += marker.Length;
             afterMarker = i;
         }
 
-        if (firstMarker is not { } first || first - from > LongestAbandoned) return false;
+        if (firstMarker is not { } first || abandoned > LongestAbandoned) return false;
 
         // A "non" with nothing before it to take back is an answer, not a correction.
         if (first == from && onlyNo) return false;

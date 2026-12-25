@@ -556,6 +556,9 @@ public sealed class DictationEngine : IAsyncDisposable
     /// <summary>What the start of this utterance follows; read once, before its first characters.</summary>
     private InsertionTarget? _target;
 
+    /// <summary>The text this utterance continues, or null when it is not known.</summary>
+    private string? _textBefore;
+
     private int _keysTyped;
 
     /// <summary>
@@ -587,14 +590,11 @@ public sealed class DictationEngine : IAsyncDisposable
         // Typed all the same: Windows reports success either way, so only the user can tell.
         if (_target is { Elevated: true })
             ReportNotice("That window runs as administrator — Windows may have blocked the text");
-        await TypeAsync(Joined(text, verbatim)).ConfigureAwait(false);
-    }
 
-    private string Joined(string text, bool verbatim)
-    {
-        if (!SmartJoin || _target is not { } target) return text;
-        var before = target.TextBefore ?? (_lastTyped is { } last && last.Window == target.Window ? last.Text : null);
-        return TextJoin.After(before, text, verbatim);
+        _textBefore = _target is { } target && SmartJoin
+            ? target.TextBefore ?? (_lastTyped is { } last && last.Window == target.Window ? last.Text : null)
+            : null;
+        await TypeAsync(TextJoin.After(_textBefore, text, verbatim)).ConfigureAwait(false);
     }
 
     /// <summary>Types and journals. Journalled only when delivered: undo replays the journal as backspaces.</summary>
@@ -949,7 +949,7 @@ public sealed class DictationEngine : IAsyncDisposable
             _lastTyped = null;
 
             // What stood before the phrase, not a new reading: the app may not have deleted it yet.
-            await TypeAsync(Joined(text, verbatim: true)).ConfigureAwait(false);
+            await TypeAsync(TextJoin.After(_textBefore, text, verbatim: true)).ConfigureAwait(false);
             return;
         }
 
