@@ -34,7 +34,9 @@ once more as a whole at the end.
 **Cleanup only when needed** (off by default, Settings → CLEANUP → *Clean up raw dictations when
 they need it*): the raw shortcut then calls the model only for a dictation with a filler, a repeated
 word, a spoken correction or a number in words. A fixed rule on this PC decides. All the others are
-typed as heard, with no wait. It does nothing while phrases are typed as you speak.
+typed as heard, with no wait. With *as you speak*, only the phrase that needs it waits for its
+cleanup, 3 seconds at most. A phrase that corrects words already typed ("no, Monday instead") stays
+as heard, because typed text is never taken back.
 
 **Edit mode.** Select text anywhere, hold the edit shortcut (Settings → SHORTCUTS → EDIT, not
 bound by default — needs a cleanup endpoint) and say an instruction — "translate to English",

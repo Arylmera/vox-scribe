@@ -471,6 +471,9 @@ public sealed class DictationEngine : IAsyncDisposable
                 _pieces = [];
             }
 
+            // First: a phrase waiting for its cleanup would hold the chain for all of its limit.
+            _phrase?.Stop();
+
             // Segments already past the transcriber may have typed before the flag was
             // seen; wait for the chain so the journal is final before it is replayed.
             await Task.WhenAll(pending).ConfigureAwait(false);
@@ -704,6 +707,36 @@ public sealed class DictationEngine : IAsyncDisposable
         return _rolling?.FinishAsync() ?? Task.CompletedTask;
     }
 
+    /// <summary>How long a phrase about to be typed while the user speaks may wait for its cleanup.</summary>
+    public TimeSpan PhraseLimit { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Cleans one raw phrase before it is typed as it lands; null when none ran.</summary>
+    private volatile RollingCleanup? _phrase;
+
+    /// <summary>Whether a phrase typed as it landed stayed as heard for want of an answer or a good one; null when none needed one.</summary>
+    private bool? _phraseFailed;
+
+    /// <summary>
+    /// The repair of a raw phrase that <see cref="AutoCleanup"/> picks in <i>as you speak</i> mode, or
+    /// the phrase itself. Any other phrase is typed with no wait.
+    /// </summary>
+    private async Task<string> CleanBeforeTypingAsync(string phrase)
+    {
+        // A model that did not answer holds up one phrase, not each one after it.
+        if (!AutoCleanup || Cleanup is not { } cleanup || _mode != UtteranceMode.Dictation || _phrase is { Unanswered: true }
+            || !SpokenText.NeedsCleanup(phrase) || SpokenText.CorrectsWhatCameBefore(phrase)
+            || ExpandSnippet?.Invoke(_heard) is not null) return phrase;
+
+        var cleaning = new RollingCleanup(cleanup, limit: PhraseLimit);
+        _phrase = cleaning;
+        if (_cancelled) return phrase;
+
+        cleaning.Add(phrase);
+        await cleaning.FinishAsync().ConfigureAwait(false);
+        _phraseFailed = _phraseFailed is true || cleaning.Failed;
+        return cleaning.Text;
+    }
+
     /// <summary>
     /// Optional repair pass applied to the finished utterance before it is reported and
     /// typed. Null leaves the transcript exactly as the engine produced it.
@@ -816,10 +849,12 @@ public sealed class DictationEngine : IAsyncDisposable
             _autoStopped = false;
             _heard = string.Empty;
             _rolling = null;
+            _phrase = null;
+            _phraseFailed = null;
             _cleanTyped = 0;
             Notice = string.Empty;
             Journal.BeginDictation();
-            if (Cleanup is not null && !EditThisUtterance && (_cleanThisUtterance || CleansOnItsOwn)) WarmCleanup?.Invoke();
+            if (Cleanup is not null && !EditThisUtterance && (_cleanThisUtterance || (AutoCleanup && _mode == UtteranceMode.Dictation))) WarmCleanup?.Invoke();
             _recording = new CancellationTokenSource();
             recording = _recording.Token;
 
@@ -1009,6 +1044,14 @@ public sealed class DictationEngine : IAsyncDisposable
             cleanupTime = _clock.Now - startedAt;
             // Only a rewrite is worth keeping: identical raw text is noise for the miner.
             if (!string.Equals(text, beforeCleanup, StringComparison.Ordinal)) rawText = beforeCleanup;
+        }
+
+        else if (_phraseFailed is { } failed)
+        {
+            cleanupFailed = failed;
+            var asHeard = new StringBuilder();
+            foreach (var segment in spoken) asHeard.Append(Separator(asHeard.ToString())).Append(segment.AsHeard);
+            if (asHeard.ToString() is var raw && !string.Equals(text, raw, StringComparison.Ordinal)) rawText = raw;
         }
 
         var result = new DictationResult(
@@ -1300,12 +1343,18 @@ public sealed class DictationEngine : IAsyncDisposable
             if (SpokenPunctuation) corrected = VoiceCommandProcessor.Apply(corrected);
 
             var separator = Separator(_heard);
+            var before = _heard;
+            var asHeard = corrected;
             _heard += separator + corrected;
             CleanPhrase(corrected);
             Changed?.Invoke(this, EventArgs.Empty);
 
             if (InjectIncrementally)
             {
+                corrected = await CleanBeforeTypingAsync(corrected).ConfigureAwait(false);
+                if (_cancelled) return Segment.Empty;
+                _heard = before + separator + corrected;
+
                 // Only the first phrase meets text that was already there.
                 if (separator.Length == 0 && Journal.InjectedText.Length == 0)
                     await TypeFirstAsync(corrected).ConfigureAwait(false);
@@ -1313,7 +1362,7 @@ public sealed class DictationEngine : IAsyncDisposable
                     await TypeAsync(separator + corrected).ConfigureAwait(false);
             }
 
-            return new Segment(corrected, applied);
+            return new Segment(corrected, applied) { AsHeard = asHeard };
         }
         catch (Exception)
         {
@@ -1409,5 +1458,8 @@ public sealed class DictationEngine : IAsyncDisposable
     private readonly record struct Segment(string Text, IReadOnlyList<AppliedCorrection> Corrections, bool Lost = false)
     {
         public static Segment Empty { get; } = new(string.Empty, []);
+
+        /// <summary>The words before <see cref="CleanBeforeTypingAsync"/>.</summary>
+        public string AsHeard { get; init; } = Text;
     }
 }

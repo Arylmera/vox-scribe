@@ -60,7 +60,9 @@ transcriber ends every pause with a full stop and a capital, so a phrase cleaned
 sentence end. Each phrase is therefore cleaned with the last sentence *as heard*, not as cleaned: the
 repair of an unfinished sentence drops its last words. Only settled sentences are typed in *as you
 speak* mode, because text in the target window is never taken back to be improved. Automatic cleanup
-of raw dictations still does nothing in that mode: the phrases are typed as they land.
+of raw dictations works per phrase in that mode: a phrase is typed as it lands unless
+`SpokenText.NeedsCleanup` picks it, and then it waits `PhraseLimit` at most. After one call with no
+answer, the rest of that dictation is typed raw.
 `WarmCleanup` sends one token at press: after hours of rest the owner's server needs 4 to 6 seconds
 to load the model. A dictation that asks for a list gets one more pass over the whole text.
 

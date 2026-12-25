@@ -453,6 +453,111 @@ public sealed class RollingCleanupTests
         result!.CleanupFailed.ShouldBe(true);
     }
 
+    private static void LiveAuto(DictationEngine engine)
+    {
+        engine.IncrementalInjection = true;
+        engine.AutoCleanup = true;
+    }
+
+    [Fact]
+    public async Task While_you_speak_only_a_raw_phrase_that_needs_it_is_cleaned_before_it_is_typed()
+    {
+        var asked = new List<string>();
+        var (_, injector, result) = await DictateAsync(["on sort.", "euh il fait beau.", "c'est la fin."],
+            (text, token) =>
+            {
+                asked.Add(text);
+                return Tidy(text, token);
+            }, LiveAuto, cleanKey: false);
+
+        asked.ShouldBe(["euh il fait beau."]);
+        injector.Injected.ShouldBe(["on sort.", " Il fait beau.", " c'est la fin."]);
+        result!.Text.ShouldBe("on sort. Il fait beau. c'est la fin.");
+        result.RawText.ShouldBe("on sort. euh il fait beau. c'est la fin.");
+        result.CleanupFailed.ShouldBe(false);
+    }
+
+    [Fact]
+    public async Task While_you_speak_a_correction_of_words_already_typed_is_left_alone()
+    {
+        var asked = new List<string>();
+        var (_, injector, _) = await DictateAsync(["on livre vendredi.", "Euh non, plutôt lundi fin."],
+            (text, token) =>
+            {
+                asked.Add(text);
+                return Tidy(text, token);
+            }, LiveAuto, cleanKey: false);
+
+        asked.ShouldBeEmpty();
+        injector.Injected.ShouldBe(["on livre vendredi.", " Euh non, plutôt lundi fin."]);
+    }
+
+    [Fact]
+    public async Task While_you_speak_a_phrase_waits_for_its_limit_and_no_longer()
+    {
+        var (_, injector, result) = await DictateAsync(["euh un.", "deux fin."],
+            (_, _) => new TaskCompletionSource<CleanupOutcome>().Task, engine =>
+            {
+                LiveAuto(engine);
+                engine.PhraseLimit = TimeSpan.FromMilliseconds(50);
+            }, cleanKey: false);
+
+        string.Concat(injector.Injected).ShouldBe("euh un. deux fin.");
+        result!.CleanupFailed.ShouldBe(true);
+    }
+
+    [Fact]
+    public async Task While_you_speak_a_cancel_does_not_wait_for_the_phrase_being_cleaned()
+    {
+        var (engine, injector, _) = await DictateAsync(["euh un.", "deux fin."],
+            (_, _) => new TaskCompletionSource<CleanupOutcome>().Task, e =>
+            {
+                LiveAuto(e);
+                e.PhraseLimit = Timeout.InfiniteTimeSpan;
+            }, cleanKey: false, cancel: true).WaitAsync(TimeSpan.FromSeconds(30));
+
+        engine.State.ShouldBe(DictationState.Idle);
+        injector.Injected.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task While_you_speak_a_snippet_is_not_cleaned_and_the_model_is_warmed_at_press()
+    {
+        var asked = 0;
+        var warmed = 0;
+        await DictateAsync(["euh signature."],
+            (text, token) =>
+            {
+                asked++;
+                return Tidy(text, token);
+            }, engine =>
+            {
+                LiveAuto(engine);
+                engine.ExpandSnippet = _ => "Bien à vous";
+                engine.WarmCleanup = () => warmed++;
+            }, cleanKey: false);
+
+        asked.ShouldBe(0);
+        warmed.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task While_you_speak_a_silent_model_holds_up_one_phrase_only()
+    {
+        var asked = 0;
+        var (_, injector, result) = await DictateAsync(["euh un.", "euh il deux.", "euh trois fin."],
+            (text, _) =>
+            {
+                asked++;
+                return Task.FromResult(new CleanupOutcome(text, Succeeded: false, Answered: false));
+            }, LiveAuto, cleanKey: false);
+
+        asked.ShouldBe(1);
+        string.Concat(injector.Injected).ShouldBe("euh un. euh il deux. euh trois fin.");
+        result!.CleanupFailed.ShouldBe(true);
+        result.RawText.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(true, false, 1)]
     [InlineData(false, true, 1)]

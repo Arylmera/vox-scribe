@@ -40,7 +40,8 @@ internal static class CleanupSection
                     v => save(settings.Data with { AutoCleanup = v }),
                     "A fixed rule looks for “euh”, a repeated word, “mardi, non, plutôt jeudi” or a "
                     + "number in words. Only then does the raw shortcut call the model; everything else "
-                    + "is typed as heard, with no wait. No effect while each phrase is typed as you speak it."),
+                    + "is typed as heard, with no wait. While each phrase is typed as you speak it, only the "
+                    + "phrase that needs it waits, 3 seconds at most."),
                 Panels.Labelled("STYLE PER WINDOW", new StackPanel
                 {
                     Spacing = Tokens.Space.Snug,
