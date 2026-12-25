@@ -197,6 +197,47 @@ public sealed class SendInputTextInjector : ITextInjector, IKeySender
     [DllImport("user32.dll")]
     private static extern uint GetClipboardSequenceNumber();
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint EnumClipboardFormats(uint format);
+
+    [DllImport("user32.dll", EntryPoint = "RegisterClipboardFormatW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint RegisterClipboardFormat(string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nuint GlobalSize(IntPtr memory);
+
+    /// <summary>One format on the clipboard and its bytes.</summary>
+    private readonly record struct ClipboardItem(uint Format, byte[] Bytes);
+
+    private const uint CF_DIB = 8;
+    private const uint CF_HDROP = 15;
+    private const uint CF_DIBV5 = 17;
+
+    /// <summary>
+    /// What is worth putting back: text, formatted text, pictures, copied files. A closed list,
+    /// because asking for a format can make its owner render it, and a spreadsheet offers dozens.
+    /// </summary>
+    private static readonly HashSet<uint> Restorable =
+    [
+        CF_UNICODETEXT, CF_DIB, CF_DIBV5, CF_HDROP,
+        RegisterClipboardFormat("HTML Format"), RegisterClipboardFormat("Rich Text Format"),
+        RegisterClipboardFormat("PNG"), RegisterClipboardFormat("Preferred DropEffect"),
+    ];
+
+    /// <summary>A larger item is not copied: a huge picture is not worth stalling a paste.</summary>
+    private const int LargestItem = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// Asks clipboard managers and Windows' own history (Win+V) and cloud sync to skip what we
+    /// write: a dictation passes through, and what is put back was recorded when it was copied.
+    /// </summary>
+    private static readonly ClipboardItem[] KeptOutOfHistory =
+    [
+        new(RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing"), new byte[sizeof(uint)]),
+        new(RegisterClipboardFormat("CanIncludeInClipboardHistory"), new byte[sizeof(uint)]),
+        new(RegisterClipboardFormat("CanUploadToCloudClipboard"), new byte[sizeof(uint)]),
+    ];
+
     private static readonly int InputSize = Marshal.SizeOf<INPUT>();
 
     /// <summary>Replaces the built-in Win32 clipboard paste; null uses it.</summary>
@@ -238,13 +279,12 @@ public sealed class SendInputTextInjector : ITextInjector, IKeySender
     /// release would kill whatever command is running there. Ctrl+Insert is the same "copy"
     /// in every Windows text control and carries no such meaning.
     /// Then the clipboard sequence number says whether anything was copied — an app with no
-    /// selection copies nothing and the number does not move. The user's text is put back
+    /// selection copies nothing and the number does not move. What the user had is put back
     /// afterwards, as <see cref="PasteAsync"/> does.
-    /// ponytail: only text is saved and restored, as for paste.
     /// </remarks>
     public async ValueTask<string?> CopySelectionAsync(CancellationToken cancellationToken)
     {
-        var previous = ReadClipboardText();
+        var previous = ReadClipboard();
         var before = GetClipboardSequenceNumber();
 
         if (!PressCtrl(VK_INSERT)) return null;
@@ -253,30 +293,29 @@ public sealed class SendInputTextInjector : ITextInjector, IKeySender
         if (GetClipboardSequenceNumber() == before) return null;
 
         var copied = ReadClipboardText();
-        if (previous is not null) WriteClipboardText(previous);
+        if (previous is not null) WriteClipboard(previous);
         return string.IsNullOrEmpty(copied) ? null : copied;
     }
 
     /// <summary>
-    /// Puts <paramref name="text"/> on the clipboard, presses Ctrl+V, then puts back the text
-    /// that was there. False when the clipboard could not be taken, so the caller types instead.
+    /// Puts <paramref name="text"/> on the clipboard, presses Ctrl+V, then puts back what was
+    /// there, unless something else was copied in the meantime. False when the clipboard could not be taken, so the caller types instead.
     /// </summary>
     /// <remarks>
     /// Nothing supplied <see cref="ClipboardPaste"/> until October 2026, so every long dictation
     /// was typed, and an 1 371-character one lost its last 550 in the Orca terminal.
-    /// ponytail: only text is saved and restored — an image on the clipboard is replaced by the
-    /// dictation. Save every format if that ever matters.
     /// </remarks>
     private static async Task<bool> PasteAsync(string text, CancellationToken cancellationToken)
     {
-        var previous = ReadClipboardText();
-        if (!WriteClipboardText(text)) return false;
+        var previous = ReadClipboard();
+        if (!WriteClipboard([TextItem(text)])) return false;
+        var ours = GetClipboardSequenceNumber();
 
         await Task.Delay(ClipboardSettle, cancellationToken).ConfigureAwait(false);
         var pasted = PressCtrlV();
         await Task.Delay(PasteSettle, cancellationToken).ConfigureAwait(false);
 
-        if (previous is not null) WriteClipboardText(previous);
+        if (previous is not null && GetClipboardSequenceNumber() == ours) WriteClipboard(previous);
         return pasted;
     }
 
@@ -285,19 +324,9 @@ public sealed class SendInputTextInjector : ITextInjector, IKeySender
         if (!OpenClipboardWithRetry()) return null;
         try
         {
-            var handle = GetClipboardData(CF_UNICODETEXT);
-            if (handle == IntPtr.Zero) return null;
-
-            var pointer = GlobalLock(handle);
-            if (pointer == IntPtr.Zero) return null;
-            try
-            {
-                return Marshal.PtrToStringUni(pointer);
-            }
-            finally
-            {
-                GlobalUnlock(handle);
-            }
+            return ReadItem(CF_UNICODETEXT) is { } bytes
+                ? System.Text.Encoding.Unicode.GetString(bytes).Split('\0', 2)[0]
+                : null;
         }
         finally
         {
@@ -305,36 +334,132 @@ public sealed class SendInputTextInjector : ITextInjector, IKeySender
         }
     }
 
-    private static bool WriteClipboardText(string text)
+    /// <summary>Every restorable format, empty when there is none, null when the clipboard stayed locked.</summary>
+    private static List<ClipboardItem>? ReadClipboard()
+    {
+        if (!OpenClipboardWithRetry()) return null;
+        try
+        {
+            var items = new List<ClipboardItem>();
+            var picture = false;
+            for (var format = EnumClipboardFormats(0); format != 0; format = EnumClipboardFormats(format))
+            {
+                if (!Restorable.Contains(format)) continue;
+
+                // Windows offers both bitmap forms from either one; the first listed is the original.
+                var isPicture = format is CF_DIB or CF_DIBV5;
+                if (isPicture && picture) continue;
+
+                if (ReadItem(format) is not { } bytes) continue;
+                picture |= isPicture;
+                items.Add(new ClipboardItem(format, bytes));
+            }
+
+            return items;
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+    }
+
+    /// <summary>The bytes of one format. The clipboard must be open.</summary>
+    private static byte[]? ReadItem(uint format)
+    {
+        var handle = GetClipboardData(format);
+        if (handle == IntPtr.Zero) return null;
+
+        var size = GlobalSize(handle);
+        if (size == 0 || size > LargestItem) return null;
+
+        var pointer = GlobalLock(handle);
+        if (pointer == IntPtr.Zero) return null;
+        try
+        {
+            var bytes = new byte[(int)size];
+            Marshal.Copy(pointer, bytes, 0, bytes.Length);
+            return bytes;
+        }
+        finally
+        {
+            GlobalUnlock(handle);
+        }
+    }
+
+    private static ClipboardItem TextItem(string text) =>
+        new(CF_UNICODETEXT, System.Text.Encoding.Unicode.GetBytes(text + '\0'));
+
+    /// <summary>Replaces the clipboard with <paramref name="items"/>, kept out of its history.</summary>
+    private static bool WriteClipboard(IReadOnlyList<ClipboardItem> items)
     {
         if (!OpenClipboardWithRetry()) return false;
         try
         {
             if (!EmptyClipboard()) return false;
+            if (items.Count == 0) return true;
 
-            var bytes = (text.Length + 1) * sizeof(char);
-            var handle = GlobalAlloc(GMEM_MOVEABLE, (nuint)bytes);
-            if (handle == IntPtr.Zero) return false;
+            foreach (var mark in KeptOutOfHistory) WriteItem(mark);
 
-            var pointer = GlobalLock(handle);
-            if (pointer == IntPtr.Zero)
-            {
-                GlobalFree(handle);
-                return false;
-            }
-
-            Marshal.Copy(text.ToCharArray(), 0, pointer, text.Length);
-            Marshal.WriteInt16(pointer, text.Length * sizeof(char), 0);
-            GlobalUnlock(handle);
-
-            // On success the clipboard owns the memory; on failure it is still ours.
-            if (SetClipboardData(CF_UNICODETEXT, handle) != IntPtr.Zero) return true;
-            GlobalFree(handle);
-            return false;
+            var written = true;
+            foreach (var item in items) written &= WriteItem(item);
+            return written;
         }
         finally
         {
             CloseClipboard();
+        }
+    }
+
+    /// <summary>Puts one format on the open clipboard.</summary>
+    private static bool WriteItem(ClipboardItem item)
+    {
+        var handle = GlobalAlloc(GMEM_MOVEABLE, (nuint)item.Bytes.Length);
+        if (handle == IntPtr.Zero) return false;
+
+        var pointer = GlobalLock(handle);
+        if (pointer == IntPtr.Zero)
+        {
+            GlobalFree(handle);
+            return false;
+        }
+
+        Marshal.Copy(item.Bytes, 0, pointer, item.Bytes.Length);
+        GlobalUnlock(handle);
+
+        // On success the clipboard owns the memory; on failure it is still ours.
+        if (SetClipboardData(item.Format, handle) != IntPtr.Zero) return true;
+        GlobalFree(handle);
+        return false;
+    }
+
+    /// <summary>
+    /// Puts a picture on the clipboard, writes a text over it as a paste does, puts the picture
+    /// back and checks it. Self-test only; the user's own clipboard is restored after.
+    /// </summary>
+    public static bool ClipboardKeepsPictures()
+    {
+        // A 1 x 1 bitmap at 32 bits: a 40-byte header, then one pixel.
+        var picture = new byte[44];
+        picture[0] = 40;
+        picture[4] = picture[8] = picture[12] = 1;
+        picture[14] = 32;
+        picture[40] = 0x42;
+
+        var user = ReadClipboard();
+        if (user is null || !WriteClipboard([new ClipboardItem(CF_DIB, picture)])) return false;
+        try
+        {
+            return ReadClipboard() is { Count: > 0 } saved
+                && WriteClipboard([TextItem("dictated")])
+                && ReadClipboardText() == "dictated"
+                && WriteClipboard(saved)
+                && ReadClipboard() is { Count: 1 } back
+                && back[0].Format == CF_DIB
+                && back[0].Bytes.AsSpan(0, picture.Length).SequenceEqual(picture);
+        }
+        finally
+        {
+            WriteClipboard(user);
         }
     }
 

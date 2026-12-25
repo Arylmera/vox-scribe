@@ -567,6 +567,10 @@ public sealed class DictationEngine : IAsyncDisposable
         _target = InsertionPoint is { } point
             ? await point.InspectAsync(CancellationToken.None).ConfigureAwait(false)
             : null;
+
+        // Typed all the same: Windows reports success either way, so only the user can tell.
+        if (_target is { Elevated: true })
+            ReportNotice("That window runs as administrator — Windows may have blocked the text");
         await TypeAsync(Joined(text, verbatim)).ConfigureAwait(false);
     }
 

@@ -109,6 +109,74 @@ public sealed class UiAutomationInsertionPoint : IInsertionPoint
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint TOKEN_QUERY = 0x0008;
+    private const int TokenIntegrityLevel = 25;
+    private const int ERROR_ACCESS_DENIED = 5;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, int kind, byte[] buffer, int size, out int needed);
+
+    /// <summary>Our own integrity level; it cannot change while we run.</summary>
+    private static readonly int OwnLevel = IntegrityOf(GetCurrentProcess()) ?? int.MaxValue;
+
+    /// <summary>
+    /// Whether <paramref name="window"/> runs with more rights than we do, which is when Windows
+    /// drops our keystrokes without an error (UIPI).
+    /// </summary>
+    public static bool Outranks(IntPtr window)
+    {
+        _ = GetWindowThreadProcessId(window, out var id);
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id);
+        if (process == IntPtr.Zero) return Marshal.GetLastPInvokeError() == ERROR_ACCESS_DENIED;
+        try
+        {
+            return IntegrityOf(process) > OwnLevel;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    /// <summary>The process's integrity level; the highest when it may not be asked, null when unknown.</summary>
+    private static int? IntegrityOf(IntPtr process)
+    {
+        if (!OpenProcessToken(process, TOKEN_QUERY, out var token))
+            return Marshal.GetLastPInvokeError() == ERROR_ACCESS_DENIED ? int.MaxValue : null;
+        try
+        {
+            // The label is a pointer and attributes, then the SID it points to, whose last
+            // four bytes are the level.
+            var buffer = new byte[128];
+            return GetTokenInformation(token, TokenIntegrityLevel, buffer, buffer.Length, out var size)
+                ? BitConverter.ToInt32(buffer, size - sizeof(int))
+                : null;
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
     // Built on the pool thread that uses it: UI Automation clients belong in an MTA.
     private readonly Lazy<IUIAutomation?> _automation = new(TryCreateAutomation);
 
@@ -129,7 +197,7 @@ public sealed class UiAutomationInsertionPoint : IInsertionPoint
         var finished = await Task.WhenAny(work, Task.Delay(Timeout, cancellationToken)).ConfigureAwait(false);
         var before = finished == work && work.Status == TaskStatus.RanToCompletion ? work.Result : null;
 
-        return new InsertionTarget(window, before, Elevated: false);
+        return new InsertionTarget(window, before, Outranks(window));
     }
 
     /// <summary>Empty at the start of a field and in a password field, null when the app does not say.</summary>

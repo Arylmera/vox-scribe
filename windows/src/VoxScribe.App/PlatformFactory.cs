@@ -258,6 +258,30 @@ internal static class PlatformFactory
         }
     }
 
+    /// <summary>
+    /// Whether a picture on the clipboard survives a paste. Self-test only.
+    /// </summary>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:DynamicallyAccessedMembers",
+        Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:RequiresUnreferencedCode",
+        Justification = "VoxScribe.Platform.Windows is published whole and never trimmed.")]
+    public static bool ClipboardKeepsPictures()
+    {
+        var method = Load()?.GetType($"{Namespace}.SendInputTextInjector")?.GetMethod("ClipboardKeepsPictures");
+        try
+        {
+            return method?.Invoke(null, []) as bool? ?? false;
+        }
+        catch (TargetInvocationException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Creates the reader of the text before the caret, or null off Windows.</summary>
     public static IInsertionPoint? CreateInsertionPoint() =>
         Create<IInsertionPoint>("UiAutomationInsertionPoint", []);

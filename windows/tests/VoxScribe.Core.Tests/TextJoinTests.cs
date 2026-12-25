@@ -87,6 +87,20 @@ public sealed class TextJoinTests
         injector.Backspaces.ShouldBe(" Bonjour.".Length);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_window_with_more_rights_is_reported(bool elevated)
+    {
+        var hotkey = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        await using var engine = Build(hotkey, injector, new FakeInsertionPoint(new(1, null, elevated)));
+
+        await DictateAsync(hotkey, engine);
+        engine.Notice.Contains("administrator", StringComparison.Ordinal).ShouldBe(elevated);
+        injector.Injected.ShouldBe(["Bonjour."]);
+    }
+
     [Fact]
     public async Task Off_leaves_the_text_as_it_was()
     {

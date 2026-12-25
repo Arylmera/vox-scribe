@@ -119,6 +119,7 @@ public static class SelfTest
         failures += Check("audio capture constructs", PlatformFactory.CreateAudioCapture(() => null) is not null);
         failures += Check("text injector constructs", PlatformFactory.CreateTextInjector() is not null);
         failures += Check("insertion point constructs", PlatformFactory.CreateInsertionPoint() is not null);
+        failures += Check("a paste gives a copied picture back", PlatformFactory.ClipboardKeepsPictures());
         failures += Check("window title reads", PlatformFactory.ForegroundTitle() is not null);
         failures += CheckAudioFile();
         failures += Check("text injector sends keys", PlatformFactory.CreateTextInjector() is IKeySender);
