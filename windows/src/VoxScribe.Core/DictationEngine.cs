@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using VoxScribe.Abstractions;
 using VoxScribe.Dictionary;
 
@@ -1015,9 +1014,7 @@ public sealed class DictationEngine : IAsyncDisposable
             return;
         }
 
-        var joined = new StringBuilder();
-        foreach (var segment in spoken) joined.Append(Separator(joined.ToString())).Append(segment.Text);
-        var text = joined.ToString();
+        var text = PhraseText.Join(spoken.Select(s => s.Text));
 
         if (EditThisUtterance)
         {
@@ -1062,9 +1059,8 @@ public sealed class DictationEngine : IAsyncDisposable
         else if (_phraseFailed is { } failed)
         {
             cleanupFailed = failed;
-            var asHeard = new StringBuilder();
-            foreach (var segment in spoken) asHeard.Append(Separator(asHeard.ToString())).Append(segment.AsHeard);
-            if (asHeard.ToString() is var raw && !string.Equals(text, raw, StringComparison.Ordinal)) rawText = raw;
+            var raw = PhraseText.Join(spoken.Select(s => s.AsHeard));
+            if (!string.Equals(text, raw, StringComparison.Ordinal)) rawText = raw;
         }
 
         var result = new DictationResult(
@@ -1298,13 +1294,6 @@ public sealed class DictationEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// What goes between the text so far and the next segment: nothing at the start or after
-    /// a spoken newline, otherwise one space.
-    /// </summary>
-    private static string Separator(ReadOnlySpan<char> soFar) =>
-        soFar.Length == 0 || soFar[^1] == '\n' ? string.Empty : " ";
-
     /// <summary>Adds a closed segment to the ordered transcription chain.</summary>
     /// <remarks>Callers must hold <see cref="_segments"/>.</remarks>
     private void Queue(ReadOnlyMemory<float> piece)
@@ -1354,10 +1343,9 @@ public sealed class DictationEngine : IAsyncDisposable
             // the odds of the right word; this is the pass that guarantees it.
             // ponytail: a correction phrase straddling a segment boundary is missed —
             // boundaries sit in pauses, so that is a phrase said with a pause through it.
-            var (corrected, applied) = _corrector!.Apply(trimmed);
-            if (SpokenPunctuation) corrected = VoiceCommandProcessor.Apply(corrected);
+            var (corrected, applied) = PhraseText.Correct(_corrector!, trimmed, SpokenPunctuation);
 
-            var separator = Separator(_heard);
+            var separator = PhraseText.Separator(_heard);
             var before = _heard;
             var asHeard = corrected;
             _heard += separator + corrected;

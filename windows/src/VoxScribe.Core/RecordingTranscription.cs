@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using VoxScribe.Abstractions;
 using VoxScribe.Dictionary;
 
@@ -19,7 +18,7 @@ public sealed class RecordingTranscription(
         var entries = dictionary();
         var corrector = new DictionaryCorrector(entries);
         var bias = DictionaryCorrector.BiasPhrases(entries);
-        var text = new StringBuilder();
+        var phrases = new List<string>();
         var corrections = new List<AppliedCorrection>();
         foreach (var piece in AudioSegmenter.Split(samples))
         {
@@ -27,13 +26,12 @@ public sealed class RecordingTranscription(
             if (!StreamingSegmenter.HasSpeech(piece.Span)) continue;
             var raw = (await transcriber.TranscribeAsync(piece, bias, cancellationToken).ConfigureAwait(false)).Trim();
             if (raw.Length == 0) continue;
-            var (corrected, applied) = corrector.Apply(raw);
-            if (spokenPunctuation()) corrected = VoiceCommandProcessor.Apply(corrected);
-            if (text.Length > 0 && text[^1] != '\n') text.Append(' ');
-            text.Append(corrected);
+            var (corrected, applied) = PhraseText.Correct(corrector, raw, spokenPunctuation());
+            phrases.Add(corrected);
             corrections.AddRange(applied);
         }
 
+        var text = PhraseText.Join(phrases);
         return text.Length == 0
             ? null
             : new TranscriptRecord
@@ -41,7 +39,7 @@ public sealed class RecordingTranscription(
                 At = at,
                 AudioSeconds = (double)samples.Length / AudioChunk.SampleRate,
                 ProcessingSeconds = watch.Elapsed.TotalSeconds,
-                Text = text.ToString(),
+                Text = text,
                 Corrections = corrections.Count > 0 ? corrections : null,
             };
     }
