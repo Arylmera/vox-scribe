@@ -602,6 +602,21 @@ public sealed class RollingCleanupTests
         warmed.ShouldBe(1);
     }
 
+    /// <summary>Its phrase is known only once whole, so the cleanup has already started on the first half.</summary>
+    [Fact]
+    public async Task As_you_speak_a_snippet_said_in_two_phrases_keeps_its_capital()
+    {
+        var (_, injector, _) = await DictateAsync(["ma", "signature"], Tidy, engine =>
+        {
+            engine.IncrementalInjection = true;
+            engine.SmartJoin = true;
+            engine.InsertionPoint = new FakeInsertionPoint(new(1, "signé", false));
+            engine.ExpandSnippet = said => said == "ma signature" ? "Le Comité" : null;
+        });
+
+        injector.Injected.ShouldBe([" Le Comité"]);
+    }
+
     [Fact]
     public async Task While_you_speak_a_silent_model_holds_up_one_phrase_only()
     {

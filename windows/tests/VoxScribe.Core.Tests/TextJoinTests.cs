@@ -141,6 +141,18 @@ public sealed class TextJoinTests
     }
 
     [Fact]
+    public async Task A_snippet_typed_in_mid_sentence_keeps_its_capital()
+    {
+        var hotkey = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        await using var engine = Build(hotkey, injector, new FakeInsertionPoint(new(1, "signé", false)));
+        engine.ExpandSnippet = _ => "Le Comité";
+
+        await DictateAsync(hotkey, engine);
+        injector.Injected.ShouldBe([" Le Comité"]);
+    }
+
+    [Fact]
     public async Task A_snippet_replacing_its_phrase_keeps_the_space_where_the_text_is_hidden()
     {
         var hotkey = new FakeHotkeySource();
