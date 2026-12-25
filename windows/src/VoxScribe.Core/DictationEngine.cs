@@ -28,7 +28,7 @@ public enum DictationState
 /// The dictionary-corrected text before the cleanup model rewrote it, or null when no
 /// cleanup ran or it changed nothing. Feeds the dictionary suggestions.
 /// </param>
-/// <param name="CleanupTime">How long the cleanup call took; null when none ran.</param>
+/// <param name="CleanupTime">How long the text waited for cleanup after release; null when none ran.</param>
 /// <param name="CleanupFailed">
 /// True when cleanup fell back to the raw text; null when none ran.
 /// </param>
@@ -135,7 +135,16 @@ public sealed class DictationEngine : IAsyncDisposable
     /// Everything transcribed so far in the utterance in progress, corrected. Empty when
     /// idle. Drives the HUD's live preview.
     /// </summary>
-    public string PartialText { get; private set; } = string.Empty;
+    public string PartialText => _rolling?.Text ?? _heard;
+
+    /// <summary>The words of this utterance as heard, corrected by the dictionary.</summary>
+    private volatile string _heard = string.Empty;
+
+    /// <summary>Cleans this utterance while it is spoken; null while it stays as heard.</summary>
+    private volatile RollingCleanup? _rolling;
+
+    /// <summary>How much of the clean text is already in the target window.</summary>
+    private int _cleanTyped;
 
     /// <summary>
     /// Exact record of what this engine sent to the injector for the current/last dictation.
@@ -465,6 +474,7 @@ public sealed class DictationEngine : IAsyncDisposable
             // Segments already past the transcriber may have typed before the flag was
             // seen; wait for the chain so the journal is final before it is replayed.
             await Task.WhenAll(pending).ConfigureAwait(false);
+            await StopCleaningAsync().ConfigureAwait(false);
 
             var typed = Journal.InjectedText;
             if (typed.Length > 0)
@@ -473,7 +483,8 @@ public sealed class DictationEngine : IAsyncDisposable
                 _lastTyped = null;
             }
 
-            PartialText = string.Empty;
+            _heard = string.Empty;
+            _rolling = null;
             ReportNotice("Cancelled");
         }
         finally
@@ -513,8 +524,8 @@ public sealed class DictationEngine : IAsyncDisposable
     /// same text either way, so the wait disappears in both modes — this only chooses where
     /// the text goes while it is being spoken.
     /// <para>
-    /// Applies to raw dictation only. The cleanup shortcut always types once, at the end —
-    /// see <see cref="InjectIncrementally"/>.
+    /// A cleaned dictation is typed one settled sentence at a time —
+    /// see <see cref="TypesCleanSentences"/>.
     /// </para>
     /// </remarks>
     public bool IncrementalInjection { get; set; }
@@ -622,13 +633,76 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// The cleanup shortcut overrides the setting rather than being disabled by it. Asking
-    /// for a tidied dictation is a per-utterance instruction; incremental typing is a
-    /// standing preference, and the two cannot both be honoured — text already in the target
-    /// window cannot be repaired. The specific request wins, and the setting keeps its full
-    /// effect on every raw dictation.
+    /// for a tidied dictation is a per-utterance instruction, and a phrase typed as heard cannot
+    /// be repaired in the target window. See <see cref="TypesCleanSentences"/> for what it does then.
     /// </remarks>
-    private bool InjectIncrementally =>
-        IncrementalInjection && _mode == UtteranceMode.Dictation && !_cleanThisUtterance && !_anchoredThisUtterance;
+    private bool InjectIncrementally => TypesWhileSpeaking && !_cleanThisUtterance;
+
+    /// <summary>
+    /// The same preference for a dictation being cleaned: each sentence is typed once it is settled,
+    /// because text in the target window is never taken back to be improved.
+    /// </summary>
+    private bool TypesCleanSentences => TypesWhileSpeaking && _cleanThisUtterance && _rolling is not null;
+
+    private bool TypesWhileSpeaking => IncrementalInjection && _mode == UtteranceMode.Dictation && !_anchoredThisUtterance;
+
+    /// <summary>Whether a raw dictation may turn into a cleaned one. Not once its phrases are typed as they land.</summary>
+    private bool CleansOnItsOwn => AutoCleanup && _mode == UtteranceMode.Dictation && !TypesWhileSpeaking;
+
+    /// <summary>Wakes the cleanup model at press; null when there is none.</summary>
+    public Action? WarmCleanup { get; set; }
+
+    /// <summary>Hands the phrase just heard to the cleanup running beside the recording, if this utterance wants one.</summary>
+    private void CleanPhrase(string phrase)
+    {
+        if (_rolling is { } running)
+        {
+            running.Add(phrase);
+            return;
+        }
+
+        // A stored block goes out exactly as written, so the model never sees its phrase.
+        if (Cleanup is not { } cleanup || EditThisUtterance || ExpandSnippet?.Invoke(_heard) is not null) return;
+
+        // Decided on the words, so the badge turns to CLEAN only now.
+        if (!_cleanThisUtterance && CleansOnItsOwn && SpokenText.NeedsCleanup(_heard)) _cleanThisUtterance = true;
+        if (!_cleanThisUtterance) return;
+
+        var rolling = new RollingCleanup(cleanup, ShowCleanAsync);
+        _rolling = rolling;
+        rolling.Add(_heard);
+    }
+
+    private async Task ShowCleanAsync()
+    {
+        try
+        {
+            if (TypesCleanSentences && !_cancelled) await TypeCleanAsync(_rolling!.Settled.TrimEnd()).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // As for a raw phrase: one that could not be typed must not stop the ones behind it.
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Types what <paramref name="text"/> has beyond the clean text already in the window.</summary>
+    private async Task TypeCleanAsync(string text)
+    {
+        if (text.Length <= _cleanTyped) return;
+
+        var rest = text[_cleanTyped..];
+        var first = _cleanTyped == 0;
+        _cleanTyped = text.Length;
+        await (first ? TypeFirstAsync(rest) : TypeAsync(rest)).ConfigureAwait(false);
+    }
+
+    private Task StopCleaningAsync()
+    {
+        _rolling?.Stop();
+        return _rolling?.FinishAsync() ?? Task.CompletedTask;
+    }
 
     /// <summary>
     /// Optional repair pass applied to the finished utterance before it is reported and
@@ -740,9 +814,12 @@ public sealed class DictationEngine : IAsyncDisposable
             _zeroSamples = 0;
             _cancelled = false;
             _autoStopped = false;
-            PartialText = string.Empty;
+            _heard = string.Empty;
+            _rolling = null;
+            _cleanTyped = 0;
             Notice = string.Empty;
             Journal.BeginDictation();
+            if (Cleanup is not null && !EditThisUtterance && (_cleanThisUtterance || CleansOnItsOwn)) WarmCleanup?.Invoke();
             _recording = new CancellationTokenSource();
             recording = _recording.Token;
 
@@ -904,26 +981,31 @@ public sealed class DictationEngine : IAsyncDisposable
         var snippet = ExpandSnippet?.Invoke(text);
         text = snippet ?? text;
 
-        // Decided on the words, so the badge turns to CLEAN only now. Never in incremental mode:
-        // the phrases are already in the target window.
-        if (AutoCleanup && snippet is null && _mode == UtteranceMode.Dictation && !InjectIncrementally
-            && Cleanup is not null && SpokenText.NeedsCleanup(text))
-            _cleanThisUtterance = true;
-
         // Before Completed, so the history keeps what was actually typed. Skipped in
         // incremental mode, where the phrases are already in the target window and there is
         // nothing left to improve.
         string? rawText = null;
         TimeSpan? cleanupTime = null;
         bool? cleanupFailed = null;
-        if (snippet is null && _cleanThisUtterance && Cleanup is { } cleanup)
+        if (snippet is not null) await StopCleaningAsync().ConfigureAwait(false);
+        else if (_rolling is { } rolling)
         {
             var beforeCleanup = text;
             var startedAt = _clock.Now;
-            var outcome = await cleanup(text, CancellationToken.None).ConfigureAwait(false);
+
+            // Most phrases are done by now. What is left is the last one, however long the dictation.
+            await rolling.FinishAsync().ConfigureAwait(false);
+            cleanupFailed = rolling.Failed;
+            text = rolling.Text;
+
+            if (spoken.Length > 1 && _cleanTyped == 0 && SpokenText.AsksForShape(beforeCleanup) && Cleanup is { } cleanup
+                && await cleanup(beforeCleanup, CancellationToken.None).ConfigureAwait(false) is { Succeeded: true } whole)
+            {
+                cleanupFailed = false;
+                text = whole.Text;
+            }
+
             cleanupTime = _clock.Now - startedAt;
-            cleanupFailed = !outcome.Succeeded;
-            text = outcome.Text;
             // Only a rewrite is worth keeping: identical raw text is noise for the miner.
             if (!string.Equals(text, beforeCleanup, StringComparison.Ordinal)) rawText = beforeCleanup;
         }
@@ -942,7 +1024,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
         // In incremental mode every segment was typed as it landed, so there is nothing left
         // to type — injecting here would double the whole utterance.
-        if (InjectIncrementally)
+        if (InjectIncrementally || (snippet is not null && _cleanTyped > 0))
         {
             // The phrase itself was typed as it landed: take it back, then type its block.
             if (snippet is null || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
@@ -950,6 +1032,12 @@ public sealed class DictationEngine : IAsyncDisposable
 
             // What stood before the phrase, not a new reading: the app may not have deleted it yet.
             await TypeAsync(TextJoin.After(_textBefore, text, verbatim: true)).ConfigureAwait(false);
+            return;
+        }
+
+        if (TypesCleanSentences && snippet is null)
+        {
+            await TypeCleanAsync(text).ConfigureAwait(false);
             return;
         }
 
@@ -1210,8 +1298,9 @@ public sealed class DictationEngine : IAsyncDisposable
             var (corrected, applied) = _corrector!.Apply(trimmed);
             if (SpokenPunctuation) corrected = VoiceCommandProcessor.Apply(corrected);
 
-            var separator = Separator(PartialText);
-            PartialText += separator + corrected;
+            var separator = Separator(_heard);
+            _heard += separator + corrected;
+            CleanPhrase(corrected);
             Changed?.Invoke(this, EventArgs.Empty);
 
             if (InjectIncrementally)

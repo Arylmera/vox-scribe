@@ -55,10 +55,14 @@ so there is no second copy to drift.
 which omits it; everything else, including the whole UI suite, builds and tests on macOS in
 about half a second.
 
-**The cleanup pass does nothing while incremental injection is on.** By design: in that mode
-every phrase is typed the moment it is transcribed, so by the end of the utterance there is
-nothing left to improve. The pill's badge reads RAW rather than CLEAN, because it reports
-what will actually happen and not which key was pressed.
+**Cleanup runs beside the recording, one sentence behind the speaker (`RollingCleanup`).** The
+transcriber ends every pause with a full stop and a capital, so a phrase cleaned alone keeps a false
+sentence end. Each phrase is therefore cleaned with the last sentence *as heard*, not as cleaned: the
+repair of an unfinished sentence drops its last words. Only settled sentences are typed in *as you
+speak* mode, because text in the target window is never taken back to be improved. Automatic cleanup
+of raw dictations still does nothing in that mode: the phrases are typed as they land.
+`WarmCleanup` sends one token at press: after hours of rest the owner's server needs 4 to 6 seconds
+to load the model. A dictation that asks for a list gets one more pass over the whole text.
 
 **The cleanup guard refuses more than it seems to need, and accepts more than it used to.**
 `TextCleaner.Vet` compares `SpokenText` readings: fillers gone, numbers in digits. A number that was
@@ -270,7 +274,7 @@ The cleanup pass runs daily against the owner's LiteLLM gateway; its alias must 
 non-thinking model (`local-light`, about 0.65 s per call in September 2026 — `local-ops`
 thinks past the 5 s timeout and returns nothing). Its network path is one `catch` whose
 entire contract is "return the original text on any failure". Since October 2026 each
-transcript records the cleanup call's own time and whether it fell back to the raw text
+transcript records the time spent waiting for cleanup after release and whether any of it stayed raw
 (`CleanupSeconds`, `CleanupFailed`; null on raw dictations and older lines), shown in the
 pill's latency, the history rows and a weekly median on Home.
 

@@ -54,13 +54,13 @@ internal static class TypingSection
                         Option(Timing.AsYouSpeak, current, Choose,
                             "As you speak, phrase by phrase",
                             "Each phrase is typed the moment it is transcribed, into whatever has "
-                            + "focus right then — so stay in the field while you talk."),
+                            + "focus right then — so stay in the field while you talk. With cleanup, "
+                            + "each sentence is typed clean, once the next one has started."),
                         Option(Timing.OnRelease, current, Choose,
                             "On release, wherever you are",
                             "The whole dictation is typed at once into whatever has focus when "
                             + "you let go."),
-                        Panels.Note("The cleanup and command shortcuts always type once, on release: "
-                            + "the model needs the whole sentence, and text already typed cannot be repaired."),
+                        Panels.Note("The command shortcut always types once, on release."),
                     },
                 }),
                 Panels.Toggle("Spoken punctuation",

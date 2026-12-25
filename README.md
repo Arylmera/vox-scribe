@@ -132,6 +132,7 @@ the delay you just felt.
 - **Focus anchoring** *(on)* — the text goes to the field that had focus when you *pressed* the key, even if you clicked elsewhere while talking.
 - **Spoken punctuation** — say *comma*, *period*, *question mark*, *new line* — or *virgule*, *point*, *à la ligne* in French — and the mark is written.
 - **Joined dictations** *(on)* — a second dictation gets the space it needs after the first.
+- **Cleanup while you speak** — clean sentences show up as you talk, and only the last phrase is left to wait for.
 - **Cleanup only when needed** — let the raw shortcut call your model only for a dictation with an "um", a spoken correction or a number in words.
 - **Incremental typing** — each phrase is typed as you speak it, rather than all at the end.
 

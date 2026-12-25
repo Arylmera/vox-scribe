@@ -26,6 +26,11 @@ jeudi" becomes "jeudi". Quantities, times and amounts become digits: "vingt cinq
 written "25 %". The answer is checked before it is typed. If it holds a number or a "yes" you did
 not say, or loses a "not", the raw text is typed instead.
 
+**Cleanup works while you speak.** Each phrase is cleaned with the sentence it may continue, and
+the pill shows the clean text as it comes. After release only the last phrase is left to clean, so
+a long dictation waits no longer than a short one. A dictation that asks for a list is laid out
+once more as a whole at the end.
+
 **Cleanup only when needed** (off by default, Settings → CLEANUP → *Clean up raw dictations when
 they need it*): the raw shortcut then calls the model only for a dictation with a filler, a repeated
 word, a spoken correction or a number in words. A fixed rule on this PC decides. All the others are
@@ -68,8 +73,9 @@ Off) ends the dictation on its own, as a second press would.
 - **On release, wherever you are** — the whole dictation is typed into whatever has focus
   when you let go.
 
-The pill shows the words as they arrive in all three. The cleanup and command shortcuts
-always type once, on release: the model needs the whole sentence.
+The pill shows the words as they arrive in all three. With cleanup, *as you speak* types each
+sentence clean, once the next one has started: until then a pause may still turn out to be in the
+middle of a sentence. The command shortcut always types once, on release.
 
 **Spoken punctuation** (off by default, Settings → TYPING): say the mark and it is written.
 French and English — *virgule*, *point*, *point d'interrogation*, *point d'exclamation*,

@@ -264,14 +264,11 @@ public sealed class Composition : IAsyncDisposable
             // Rebuilt on every settings change, like the chords: the cleaner holds nothing
             // but its endpoint, so swapping it live is free — and "restart to apply" on a
             // field you just typed reads as broken.
-            Func<string, CancellationToken, Task<CleanupOutcome>>? BuildCleanup()
-            {
-                if (settings.Data.CleanupEndpoint is not { Length: > 0 } cleanupEndpoint) return null;
-                var cleaner = new TextCleaner(
-                    cleanupEndpoint, settings.Data.CleanupModel, settings.Data.CleanupApiKey, ReportFailure);
-                return (text, cancellationToken) => cleaner.TryCleanAsync(
-                    text, AppTones.For(settings.Data.Tones, watching?.WindowTitle), cancellationToken);
-            }
+            TextCleaner? BuildCleaner() => settings.Data.CleanupEndpoint is { Length: > 0 } cleanupEndpoint
+                ? new TextCleaner(cleanupEndpoint, settings.Data.CleanupModel, settings.Data.CleanupApiKey, ReportFailure)
+                : null;
+
+            string? Tone() => AppTones.For(settings.Data.Tones, watching?.WindowTitle);
 
             Func<string, string, CancellationToken, Task<EditOutcome>>? BuildEdit() =>
                 settings.Data.CleanupEndpoint is { Length: > 0 } editEndpoint
@@ -300,7 +297,11 @@ public sealed class Composition : IAsyncDisposable
                 live.SmartJoin = settings.Data.SmartJoin;
                 live.AutoCleanup = settings.Data.AutoCleanup;
                 live.CommandWindowTitle = settings.Data.CommandWindowTitle;
-                live.Cleanup = BuildCleanup();
+                var cleaner = BuildCleaner();
+                live.Cleanup = cleaner is null
+                    ? null
+                    : (text, cancellationToken) => cleaner.TryCleanAsync(text, Tone(), cancellationToken);
+                live.WarmCleanup = cleaner is null ? null : () => _ = cleaner.WarmAsync(Tone());
                 live.Edit = BuildEdit();
             }
 

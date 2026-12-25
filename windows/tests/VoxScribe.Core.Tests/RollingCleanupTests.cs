@@ -1,0 +1,263 @@
+using VoxScribe.Abstractions;
+using VoxScribe.Core;
+using VoxScribe.Testing;
+using Shouldly;
+using Xunit;
+
+namespace VoxScribe.CoreTests;
+
+/// <summary>A dictation is cleaned while it is spoken, one sentence behind the speaker.</summary>
+public sealed class RollingCleanupTests
+{
+    /// <summary>A model that joins a sentence cut by a pause, and refuses what it does not know.</summary>
+    private static Func<string, CancellationToken, Task<CleanupOutcome>> Model(List<string> asked, params (string Heard, string Clean)[] answers) =>
+        (text, _) =>
+        {
+            asked.Add(text);
+            var known = answers.FirstOrDefault(a => a.Heard == text);
+            return Task.FromResult(new CleanupOutcome(known.Clean ?? text, Succeeded: known.Clean is not null));
+        };
+
+    private static async Task SayAsync(RollingCleanup rolling, params string[] phrases)
+    {
+        foreach (var phrase in phrases)
+        {
+            rolling.Add(phrase);
+            await rolling.FinishAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_phrase_is_cleaned_with_the_sentence_it_may_continue_and_never_with_the_ones_before()
+    {
+        var asked = new List<string>();
+        var rolling = new RollingCleanup(Model(asked,
+            ("Il fait beau.", "Il fait beau."),
+            ("Il fait beau. Je pense que.", "Il fait beau. Je pense que."),
+            ("Je pense que. On peut sortir.", "Je pense qu'on peut sortir.")));
+
+        await SayAsync(rolling, "Il fait beau.", "Je pense que.", "On peut sortir.");
+
+        asked.ShouldBe(["Il fait beau.", "Il fait beau. Je pense que.", "Je pense que. On peut sortir."]);
+        rolling.Settled.ShouldBe("Il fait beau. ");
+        rolling.Text.ShouldBe("Il fait beau. Je pense qu'on peut sortir.");
+        rolling.Failed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_next_repair_starts_from_the_sentence_as_heard()
+    {
+        var asked = new List<string>();
+        var rolling = new RollingCleanup(Model(asked,
+            ("C'est prêt. Je veux euh un rapport chaque lundi avec", "C'est prêt. Je veux un rapport chaque lundi."),
+            ("Je veux euh un rapport chaque lundi avec les chiffres.", "Je veux un rapport chaque lundi avec les chiffres.")));
+
+        await SayAsync(rolling, "C'est prêt. Je veux euh un rapport chaque lundi avec", "les chiffres.");
+
+        rolling.Text.ShouldBe("C'est prêt. Je veux un rapport chaque lundi avec les chiffres.");
+    }
+
+    [Fact]
+    public async Task A_refused_phrase_stays_as_heard_and_the_sentences_before_stay_clean()
+    {
+        var rolling = new RollingCleanup(Model([], ("euh il fait beau.", "Il fait beau.")));
+
+        await SayAsync(rolling, "euh il fait beau.", "euh on sort.");
+
+        rolling.Text.ShouldBe("Il fait beau. euh on sort.");
+        rolling.Failed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_refused_phrase_is_still_reported_once_later_sentences_are_clean()
+    {
+        var rolling = new RollingCleanup(Model([],
+            ("Il fait beau.", "Il fait beau."), ("euh on sort. C'est la fin.", "euh on sort. C'est la fin.")));
+
+        await SayAsync(rolling, "Il fait beau.", "Oui. euh on sort.", "C'est la fin.");
+
+        rolling.Text.ShouldBe("Il fait beau. Oui. euh on sort. C'est la fin.");
+        rolling.Failed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_later_repair_of_the_same_sentence_makes_up_for_a_refused_one()
+    {
+        var rolling = new RollingCleanup(Model([], ("Je pense que. On sort.", "Je pense qu'on sort.")));
+
+        await SayAsync(rolling, "Je pense que.", "On sort.");
+
+        rolling.Text.ShouldBe("Je pense qu'on sort.");
+        rolling.Failed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Phrases_heard_during_a_repair_go_together_into_the_next_one()
+    {
+        var asked = new List<string>();
+        var answer = new TaskCompletionSource<CleanupOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rolling = new RollingCleanup((text, _) =>
+        {
+            asked.Add(text);
+            return asked.Count == 1 ? answer.Task : Task.FromResult(new CleanupOutcome(text, true));
+        });
+
+        rolling.Add("un");
+        for (var i = 0; i < 1000 && asked.Count == 0; i++) await Task.Delay(1);
+        rolling.Add("deux");
+        rolling.Add("trois");
+        rolling.Text.ShouldBe("un deux trois");
+
+        answer.SetResult(new CleanupOutcome("Un", true));
+        await rolling.FinishAsync();
+        asked.ShouldBe(["un", "un deux trois"]);
+    }
+
+    [Fact]
+    public async Task A_model_that_does_not_answer_is_asked_once()
+    {
+        var asked = new List<string>();
+        var rolling = new RollingCleanup(Model(asked), giveUpAfter: TimeSpan.Zero);
+
+        await SayAsync(rolling, "un", "deux", "trois");
+
+        asked.Count.ShouldBe(1);
+        rolling.Text.ShouldBe("un deux trois");
+        rolling.Failed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_stopped_cleanup_no_longer_waits_for_the_model()
+    {
+        var never = new TaskCompletionSource<CleanupOutcome>();
+        var rolling = new RollingCleanup((_, _) => never.Task);
+
+        rolling.Add("un");
+        rolling.Stop();
+
+        await rolling.FinishAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        rolling.Text.ShouldBe("un");
+    }
+
+    private static async Task<(DictationEngine Engine, RecordingTextInjector Injector, DictationResult? Result)> DictateAsync(
+        string[] heard, Func<string, CancellationToken, Task<CleanupOutcome>> clean, Action<DictationEngine>? set = null,
+        bool cleanKey = true, bool cancel = false)
+    {
+        var plain = new FakeHotkeySource();
+        var cleanup = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        DictationResult? result = null;
+        await using var engine = new DictationEngine(
+            FakeAudioCapture.Phrases(heard.Length), plain, new FakeTranscriber(heard), injector, () => [], new FakeClock(), cleanup)
+        {
+            Cleanup = clean,
+        };
+        engine.Completed += (_, r) => result = r;
+        set?.Invoke(engine);
+
+        var key = cleanKey ? cleanup : plain;
+        key.Press();
+        for (var i = 0; i < 300 && engine.Level == 0; i++) await Task.Delay(1);
+
+        // The last phrase is heard at release only: wait for the one before it, then for the sound to end.
+        for (var i = 0; i < 300 && heard.Length > 1 && !engine.PartialText.Contains(heard[^2][^5..], StringComparison.Ordinal); i++)
+            await Task.Delay(1);
+        for (var i = 0; i < 300 && engine.Level > 0; i++) await Task.Delay(1);
+        if (cancel) await engine.CancelAsync();
+        else key.Release();
+        for (var i = 0; i < 5000 && engine.State != DictationState.Idle; i++) await Task.Delay(1);
+        return (engine, injector, result);
+    }
+
+    private static readonly string[] Heard = ["euh il fait beau.", "on sort.", "c'est la fin."];
+
+    private static Task<CleanupOutcome> Tidy(string text, CancellationToken _) =>
+        Task.FromResult(new CleanupOutcome(text.Replace("euh il", "Il", StringComparison.Ordinal), Succeeded: true));
+
+    [Fact]
+    public async Task A_cleaned_dictation_is_typed_once_on_release_by_default()
+    {
+        var (_, injector, result) = await DictateAsync(Heard, Tidy);
+
+        injector.Injected.ShouldBe(["Il fait beau. on sort. c'est la fin."]);
+        result!.Text.ShouldBe("Il fait beau. on sort. c'est la fin.");
+        result.RawText.ShouldBe("euh il fait beau. on sort. c'est la fin.");
+        result.CleanupFailed.ShouldBe(false);
+    }
+
+    [Fact]
+    public async Task As_you_speak_types_each_clean_sentence_once_it_is_settled()
+    {
+        var (engine, injector, result) = await DictateAsync(Heard, Tidy, e => e.IncrementalInjection = true);
+
+        string.Concat(injector.Injected).ShouldBe("Il fait beau. on sort. c'est la fin.");
+        injector.Injected.Count.ShouldBeGreaterThan(1);
+        injector.Injected[0].ShouldBe("Il fait beau.");
+        engine.Journal.InjectedText.ShouldBe(result!.Text);
+    }
+
+    [Fact]
+    public async Task As_you_speak_never_types_a_sentence_that_may_still_go_on()
+    {
+        var (_, injector, _) = await DictateAsync(["Je pense que.", "On sort.", "C'est la fin."],
+            (text, _) => Task.FromResult(new CleanupOutcome(text.Replace("que. On", "qu'on", StringComparison.Ordinal), true)),
+            e => e.IncrementalInjection = true);
+
+        string.Concat(injector.Injected).ShouldBe("Je pense qu'on sort. C'est la fin.");
+    }
+
+    [Fact]
+    public async Task A_cancelled_dictation_takes_its_clean_sentences_back()
+    {
+        var (_, injector, result) = await DictateAsync(Heard, Tidy, e => e.IncrementalInjection = true, cancel: true);
+
+        result.ShouldBeNull();
+        injector.Backspaces.ShouldBe(string.Concat(injector.Injected).Length);
+    }
+
+    [Fact]
+    public async Task A_raw_dictation_is_cleaned_from_its_start_once_a_rule_finds_something()
+    {
+        var asked = new List<string>();
+        var (_, injector, _) = await DictateAsync(["il fait beau.", "euh on sort.", "c'est la fin."],
+            (text, token) =>
+            {
+                asked.Add(text);
+                return Tidy(text, token);
+            }, e => e.AutoCleanup = true, cleanKey: false);
+
+        asked[0].ShouldBe("il fait beau. euh on sort.");
+        injector.Injected.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_list_is_laid_out_from_the_whole_dictation()
+    {
+        var asked = new List<string>();
+        var (_, injector, _) = await DictateAsync(["des pommes.", "des poires.", "en liste fin."],
+            (text, _) =>
+            {
+                asked.Add(text);
+                return Task.FromResult(new CleanupOutcome(text == "des pommes. des poires. en liste fin." ? "- pommes\n- poires" : text, true));
+            });
+
+        asked[^1].ShouldBe("des pommes. des poires. en liste fin.");
+        injector.Injected.ShouldBe(["- pommes\n- poires"]);
+    }
+
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(false, false, 0)]
+    public async Task The_model_is_woken_at_press_only_when_it_may_be_needed(bool cleanKey, bool auto, int woken)
+    {
+        var count = 0;
+        await DictateAsync(["fin."], Tidy, e =>
+        {
+            e.AutoCleanup = auto;
+            e.WarmCleanup = () => count++;
+        }, cleanKey);
+
+        count.ShouldBe(woken);
+    }
+}

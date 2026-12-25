@@ -82,8 +82,8 @@ public sealed record SettingsData
     /// the rest of the dictation to the new spot. The HUD's live preview shows the text as it
     /// arrives either way — this only chooses where it lands while you are still speaking.
     /// <para>
-    /// Raw dictation only. The cleanup shortcut overrides it and always types once, at the
-    /// end, because text already in the target window cannot be repaired.
+    /// A cleaned dictation is typed one sentence at a time, once the sentence is settled, because
+    /// text already in the target window cannot be repaired.
     /// </para>
     /// </remarks>
     public bool IncrementalInjection { get; init; }

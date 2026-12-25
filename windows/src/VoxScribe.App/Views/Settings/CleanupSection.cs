@@ -29,9 +29,9 @@ internal static class CleanupSection
             Spacing = Tokens.Space.Snug,
             Children =
             {
-                Panels.Note("Sends the finished transcript to a small language model to fix "
+                Panels.Note("Sends the transcript to a small language model to fix "
                    + "punctuation, capitalisation and filler words before it is typed. "
-                   + "Costs one LAN round trip; an unreachable model types the raw text."),
+                   + "An unreachable model types the raw text."),
                 Panels.Labelled("ENDPOINT", endpoint),
                 Panels.Labelled("MODEL", model),
                 Panels.Labelled("EDIT MODEL", editModel),
@@ -66,9 +66,9 @@ internal static class CleanupSection
                 Panels.Note("To add /parle and /say to Claude Code, run these two commands in it:\n"
                     + "/plugin marketplace add Arylmera/vox-scribe\n"
                     +"/plugin install voxscribe@vox-scribe"),
-                Panels.Note("Overrides \"type each phrase as you speak it\": a tidied dictation is "
-                   + "always typed once, at the end, because text already in the target "
-                   + "window cannot be repaired. Changes apply immediately."),
+                Panels.Note("Cleaning runs while you speak, one sentence behind you, and the pill shows it. "
+                   + "To see the clean sentences arrive in the window itself, choose \"As you speak\" in "
+                   + "Typing. Changes apply immediately."),
             },
         });
     }
