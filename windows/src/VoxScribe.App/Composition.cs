@@ -87,8 +87,9 @@ public sealed class Composition : IAsyncDisposable
             .Distinct()];
     }
 
-    /// <summary>An unbound chord is an empty one: the hook exists but can never complete.</summary>
-    private static int[] Chord(int[]? keys) => keys is { Length: > 0 } ? keys : [];
+    /// <summary>The keys that make the hook of <paramref name="slot"/> stand aside for a longer chord.</summary>
+    internal static int[] Blockers(SettingsData data, ShortcutSlot slot) =>
+        Blockers(data.Chord(slot), [.. Enum.GetValues<ShortcutSlot>().Where(s => s != slot).Select(data.Chord)]);
 
     /// <summary>Lets another launch of the app drive this one, or null without an engine.</summary>
     private RemoteControl? Remote { get; init; }
@@ -136,11 +137,13 @@ public sealed class Composition : IAsyncDisposable
         var transcripts = new TranscriptStore(TranscriptStore.DefaultPath);
 
         var capture = PlatformFactory.CreateAudioCapture(() => settings.Data.AudioDeviceId);
+        // An unbound chord is an empty one: the hook exists but can never complete.
         // Each shortcut can ask for a double tap; off, the wrapper passes everything through.
-        IHotkeySource? Tappable(string slot, IHotkeySource? hook) => hook is null ? null
-            : new DoubleTapHotkey(hook, () => settings.Data.DoubleTapShortcuts?.Contains(slot) == true);
+        IHotkeySource? Hook(ShortcutSlot slot) => PlatformFactory.CreateHotkeySource(settings.Data.Chord(slot)) is { } hook
+            ? new DoubleTapHotkey(hook, () => settings.Data.NeedsDoubleTap(slot))
+            : null;
 
-        var hotkey = Tappable("Raw", PlatformFactory.CreateHotkeySource(settings.Data.ResolvedPushToTalkKeys));
+        var hotkey = Hook(ShortcutSlot.Raw);
         var injector = PlatformFactory.CreateTextInjector();
         var focusAnchor = PlatformFactory.CreateFocusAnchor();
 
@@ -185,11 +188,7 @@ public sealed class Composition : IAsyncDisposable
             // empty chord never fires, and all of them share the one keyboard hook, so an
             // idle listener costs nothing. What it buys is that binding one for the first
             // time works immediately instead of after a restart.
-            var cleanupHotkey = Tappable("Cleanup", PlatformFactory.CreateHotkeySource(Chord(settings.Data.CleanupPushToTalkKeys)));
-            var undoHotkey = Tappable("Undo", PlatformFactory.CreateHotkeySource(Chord(settings.Data.UndoKeys)));
-            var commandHotkey = Tappable("Command", PlatformFactory.CreateHotkeySource(Chord(settings.Data.CommandKeys)));
-            var editHotkey = Tappable("Edit", PlatformFactory.CreateHotkeySource(Chord(settings.Data.EditKeys)));
-            var orcaHotkey = Tappable("Orca", PlatformFactory.CreateHotkeySource(Chord(settings.Data.OrcaKeys)));
+            var hooks = Enum.GetValues<ShortcutSlot>().ToDictionary(slot => slot, slot => slot == ShortcutSlot.Raw ? hotkey : Hook(slot));
 
             // Escape throws a dictation away. The hook never swallows keys, so outside a
             // recording Escape still reaches whatever app has it — the engine ignores it.
@@ -202,12 +201,12 @@ public sealed class Composition : IAsyncDisposable
             engine = new DictationEngine(
                 capture!, hotkey!, transcriber, injector!,
                 () => dictionary.Entries,
-                cleanupHotkey: cleanupHotkey,
+                cleanupHotkey: hooks[ShortcutSlot.Cleanup],
                 focusAnchor: focusAnchor,
                 cancelHotkey: cancelHotkey,
-                undoHotkey: undoHotkey,
-                commandHotkey: commandHotkey,
-                editHotkey: editHotkey,
+                undoHotkey: hooks[ShortcutSlot.Undo],
+                commandHotkey: hooks[ShortcutSlot.Command],
+                editHotkey: hooks[ShortcutSlot.Edit],
                 voiceChat: injector is IKeySender keys
                     ? new VoiceChatMuter(keys, () => settings.Data.MuteVoiceChat, ReportFailure)
                     : null,
@@ -215,29 +214,18 @@ public sealed class Composition : IAsyncDisposable
                     ? new DictationCues(player, () => settings.Data.DictationSounds,
                         () => settings.Data.ResolvedDictationSoundVolume, Program.LogNotice)
                     : null,
-                orcaHotkey: orcaHotkey);
+                orcaHotkey: hooks[ShortcutSlot.Orca]);
 
             // Right Shift and Left Shift + Right Shift both satisfy the shorter chord. Each
             // hook is told the keys that belong only to a longer chord containing its own,
             // and stands aside while any of them is held.
             void Rearm()
             {
-                (IHotkeySource? Hook, int[] Keys)[] chords =
-                [
-                    (hotkey, settings.Data.ResolvedPushToTalkKeys),
-                    (cleanupHotkey, Chord(settings.Data.CleanupPushToTalkKeys)),
-                    (undoHotkey, Chord(settings.Data.UndoKeys)),
-                    (commandHotkey, Chord(settings.Data.CommandKeys)),
-                    (editHotkey, Chord(settings.Data.EditKeys)),
-                    (orcaHotkey, Chord(settings.Data.OrcaKeys)),
-                ];
-
-                foreach (var (hook, own) in chords)
+                foreach (var (slot, hook) in hooks)
                 {
                     if (hook is null) continue;
-                    PlatformFactory.UpdateHotkeyChord(hook, own);
-                    PlatformFactory.UpdateHotkeyBlockers(
-                        hook, Blockers(own, [.. chords.Where(c => c.Hook != hook).Select(c => c.Keys)]));
+                    PlatformFactory.UpdateHotkeyChord(hook, settings.Data.Chord(slot));
+                    PlatformFactory.UpdateHotkeyBlockers(hook, Blockers(settings.Data, slot));
                 }
             }
 
@@ -314,7 +302,8 @@ public sealed class Composition : IAsyncDisposable
                 readAloud.Failed += (_, message) => Program.LogNotice(message);
                 readAloud.Watch(ReadAloud.DefaultDirectory);
                 var reader = readAloud;
-                foreach (var key in new[] { hotkey, cleanupHotkey, commandHotkey, cancelHotkey, editHotkey, orcaHotkey })
+                // Undo records nothing, so it lets the voice go on.
+                foreach (var key in hooks.Where(h => h.Key != ShortcutSlot.Undo).Select(h => h.Value).Append(cancelHotkey))
                 {
                     if (key is not null) key.Pressed += (_, _) => reader.Stop();
                 }

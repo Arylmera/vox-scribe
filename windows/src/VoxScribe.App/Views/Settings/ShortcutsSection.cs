@@ -7,28 +7,6 @@ using VoxScribe.Core;
 
 namespace VoxScribe.App.Views.Settings;
 
-/// <summary>The chords a user can record.</summary>
-internal enum ShortcutSlot
-{
-    /// <summary>Types the transcript as heard.</summary>
-    Raw,
-
-    /// <summary>Types the transcript after the cleanup model.</summary>
-    Cleanup,
-
-    /// <summary>Deletes the last dictation's text.</summary>
-    Undo,
-
-    /// <summary>Sends the transcript to the command window and submits it.</summary>
-    Command,
-
-    /// <summary>Rewrites the selection as the instruction says.</summary>
-    Edit,
-
-    /// <summary>Sends the transcript to the last Orca chat you wrote in, without typing.</summary>
-    Orca,
-}
-
 /// <summary>The chords, toggle mode and the command target. The recorder buttons belong to the window.</summary>
 internal static class ShortcutsSection
 {
@@ -116,7 +94,7 @@ internal static class ShortcutsSection
         foreach (var slot in Enum.GetValues<ShortcutSlot>())
         {
             var name = slot.ToString();
-            choices.Children.Add(Panels.Toggle(name, settings.Data.DoubleTapShortcuts?.Contains(name) == true, on =>
+            choices.Children.Add(Panels.Toggle(name, settings.Data.NeedsDoubleTap(slot), on =>
                 save(settings.Data with
                 {
                     DoubleTapShortcuts = [.. (settings.Data.DoubleTapShortcuts ?? []).Where(s => s != name), .. on ? [name] : Array.Empty<string>()],

@@ -1,4 +1,5 @@
 using VoxScribe.App;
+using VoxScribe.Core;
 using Shouldly;
 using Xunit;
 
@@ -47,6 +48,18 @@ public class ChordOverlapTests
     public void Several_superset_chords_all_contribute_once() =>
         Composition.Blockers([RightShift], [LeftShift, RightShift], [F13, RightShift], [LeftShift, RightShift, F13])
             .ShouldBe([LeftShift, F13], ignoreOrder: true);
+
+    /// <summary>From the settings: each slot against all the others, wherever the longer one is bound.</summary>
+    [Fact]
+    public void Each_slot_stands_aside_for_a_longer_chord_in_any_other_slot()
+    {
+        var data = new SettingsData { PushToTalkKeys = [RightShift], UndoKeys = [F13], OrcaKeys = [LeftShift, RightShift] };
+
+        Composition.Blockers(data, ShortcutSlot.Raw).ShouldBe([LeftShift]);
+        Composition.Blockers(data, ShortcutSlot.Orca).ShouldBeEmpty();
+        Composition.Blockers(data, ShortcutSlot.Undo).ShouldBeEmpty();
+        Composition.Blockers(data, ShortcutSlot.Cleanup).ShouldBeEmpty();
+    }
 
     /// <summary>An unbound chord fires never, so nothing needs to block it.</summary>
     [Fact]
