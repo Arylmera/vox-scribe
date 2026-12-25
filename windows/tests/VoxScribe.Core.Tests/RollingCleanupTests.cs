@@ -142,6 +142,18 @@ public sealed class RollingCleanupTests
     }
 
     [Fact]
+    public async Task A_filler_that_stands_alone_is_not_said_twice()
+    {
+        var rolling = new RollingCleanup(Model([],
+            ("Il fait beau. Euh. On sort.", "Il fait beau. Euh. On sort."), ("On sort. Oui.", "On sort. Oui."),
+            ("Euh. On sort. Oui.", "Euh. On sort. Oui.")));
+
+        await SayAsync(rolling, "Il fait beau. Euh. On sort.", "Oui.");
+
+        rolling.Text.ShouldBe("Il fait beau. Euh. On sort. Oui.");
+    }
+
+    [Fact]
     public async Task A_phrase_without_an_answer_is_asked_again_with_the_next_one()
     {
         var asked = new List<string>();

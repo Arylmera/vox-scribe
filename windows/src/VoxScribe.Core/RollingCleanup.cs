@@ -172,7 +172,9 @@ public sealed class RollingCleanup(
     private static string Heard(string input, string settled, string open)
     {
         var words = Words(settled);
-        foreach (Match end in SentenceEnd.Matches(input))
+
+        // From the end: a filler alone between two marks has no words, and it is settled already.
+        foreach (var end in SentenceEnd.Matches(input).Reverse())
         {
             var at = end.Index + end.Length;
             if (Words(input[..at]).SequenceEqual(words)) return input[at..];

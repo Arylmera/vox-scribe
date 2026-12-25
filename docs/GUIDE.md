@@ -75,7 +75,8 @@ Off) ends the dictation on its own, as a second press would.
 
 The pill shows the words as they arrive in all three. With cleanup, *as you speak* types each
 sentence clean, once the next one has started: until then a pause may still turn out to be in the
-middle of a sentence. The command shortcut always types once, on release.
+middle of a sentence. A list is laid out in full only in the two other modes, because typed text is
+never taken back. The command shortcut always types once, on release.
 
 **Spoken punctuation** (off by default, Settings → TYPING): say the mark and it is written.
 French and English — *virgule*, *point*, *point d'interrogation*, *point d'exclamation*,
