@@ -231,6 +231,63 @@ public sealed class PhaseTwoViewTests
         }
     }
 
+    /// <summary>The second one came while the first was, or had been, on screen: it had no time of its own left.</summary>
+    [AvaloniaFact]
+    public async Task Each_notice_stays_its_full_time_even_with_the_same_words()
+    {
+        await using var engine = new DictationEngine(
+            FakeAudioCapture.Tone(60), new FakeHotkeySource(), new FakeTranscriber("hello"), new RecordingTextInjector(), () => []);
+        var time = new ManualTime();
+        var hud = new HudWindow(engine, new AppSettings(Temp("json")), () => { }, () => { }, time);
+        var line = ((Canvas)((Panel)hud.Content!).Children[1]).Children.OfType<TextBlock>().Single();
+
+        async Task Until(Func<bool> done)
+        {
+            for (var i = 0; i < 500 && !done(); i++)
+            {
+                await Task.Delay(10);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            done().ShouldBeTrue();
+        }
+
+        async Task Ticks()
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                await Task.Delay(40);
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+
+        // A dictation cancelled, twice: no tick in between sees the engine without a notice.
+        for (var dictation = 0; dictation < 2; dictation++)
+        {
+            engine.BeginDictation();
+            await Until(() => hud.IsVisible && line.Text == "Recording");
+            await engine.CancelAsync();
+            await Until(() => line.Text == "Cancelled");
+            await Ticks();
+            hud.IsVisible.ShouldBeTrue();
+
+            time.Advance(Tokens.Motion.NoticeLinger - TimeSpan.FromSeconds(1));
+            if (dictation == 1)
+            {
+                engine.ReportNotice("Cancelled");
+                await Ticks();
+                time.Advance(Tokens.Motion.NoticeLinger - TimeSpan.FromSeconds(1));
+            }
+
+            await Ticks();
+            hud.IsVisible.ShouldBeTrue();
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Until(() => !hud.IsVisible);
+        }
+
+        hud.Close();
+    }
+
     private sealed class Broken : IAudioFileReader
     {
         public float[]? Read(string path, TimeSpan limit) => throw new DllNotFoundException("mfplat.dll");

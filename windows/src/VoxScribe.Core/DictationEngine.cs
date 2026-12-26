@@ -161,10 +161,14 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </remarks>
     public string Notice { get; private set; } = string.Empty;
 
+    /// <summary>How many notices were published: two in a row can say the same words.</summary>
+    public int NoticeCount { get; private set; }
+
     /// <summary>Publishes <paramref name="notice"/> to whoever is watching the engine.</summary>
     public void ReportNotice(string notice)
     {
         Notice = notice;
+        NoticeCount++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
