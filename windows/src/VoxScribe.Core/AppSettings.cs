@@ -443,7 +443,15 @@ public sealed class AppSettings
     {
         lock (_gate)
         {
-            if (!ReadAgain()) return;
+            try
+            {
+                if (!ReadAgain()) return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The damaged file could not be copied. It stays as it is, and the next try is a second away.
+                return;
+            }
         }
 
         ReadFromFile?.Invoke(this, EventArgs.Empty);
@@ -474,10 +482,11 @@ public sealed class AppSettings
     /// <summary>Copies a file nobody can read beside, so that it is free to be replaced. An earlier copy is not overwritten.</summary>
     private void KeepDamaged()
     {
+        var text = File.ReadAllText(_path);
         var copy = _path + ".damaged";
         for (var n = 2; File.Exists(copy); n++) copy = $"{_path}.damaged-{n}";
         File.Copy(_path, copy);
-        _onDisk = File.ReadAllText(copy);
+        _onDisk = text;
     }
 
     /// <summary>Puts what the app changed in <paramref name="data"/> on top of a file edited by hand since the last save.</summary>
@@ -520,17 +529,23 @@ public sealed class AppSettings
     /// <summary>Snippets and tones, or none of them. A shortcut is a list too, but means nothing in pieces.</summary>
     private static bool IsRows(JsonNode? node) => node is null || (node is JsonArray rows && rows.All(r => r is JsonObject));
 
-    /// <summary>The rows added on either side are kept, and the ones removed on either side are gone.</summary>
+    /// <summary>
+    /// The rows added on either side are kept, and the ones removed on either side are gone. The app's
+    /// row replaces one of the same phrase: the first of two would hide the other.
+    /// </summary>
     private static JsonArray MergeRows(JsonNode? stored, JsonNode? before, JsonNode? after)
     {
         static List<JsonNode?> Rows(JsonNode? node) => node is JsonArray rows ? [.. rows] : [];
         static List<JsonNode?> Except(List<JsonNode?> rows, List<JsonNode?> others) =>
             [.. rows.Where(r => !others.Any(o => JsonNode.DeepEquals(o, r)))];
 
+        static string? Phrase(JsonNode? row) => row!.AsObject().First().Value?.GetValue<string>();
+
         var removed = Except(Rows(before), Rows(after));
         var added = Except(Rows(after), Rows(before));
-        var kept = Except(Rows(stored), removed);
-        return [.. kept.Concat(Except(added, kept)).Select(r => r?.DeepClone())];
+        var kept = Except(Rows(stored), removed)
+            .Where(r => !added.Any(a => string.Equals(Phrase(a), Phrase(r), StringComparison.OrdinalIgnoreCase)));
+        return [.. kept.Concat(added).Select(r => r?.DeepClone())];
     }
 
     private void Save(SettingsData data)

@@ -125,6 +125,38 @@ public sealed class SettingsMigrationTests
     }
 
     [Fact]
+    public void A_snippet_changed_on_both_sides_is_the_one_of_the_app()
+    {
+        var path = Path.Combine(Folder(), "settings.json");
+        var settings = new AppSettings(path);
+        settings.Update(settings.Data with { Snippets = [new Snippet("sig", "A")] });
+        var other = new AppSettings(path);
+        other.Update(other.Data with { Snippets = [new Snippet("Sig", "B")] });
+
+        settings.Update(settings.Data with { Snippets = [new Snippet("sig", "C")] });
+
+        settings.Data.Snippets.ShouldBe([new Snippet("sig", "C")]);
+    }
+
+    /// <summary>Called by a timer, where anything that escapes ends the app. A folder that is gone refuses the copy.</summary>
+    [Fact]
+    public void A_damaged_file_that_cannot_be_copied_waits()
+    {
+        var path = Path.Combine(Folder(), "settings.json");
+        File.WriteAllText(path, "{ oops");
+        var settings = new AppSettings(path);
+        Directory.CreateDirectory(path + ".damaged");
+
+        settings.Recover();
+
+        settings.WasRead.ShouldBeFalse();
+        File.ReadAllText(path).ShouldBe("{ oops");
+        Directory.Delete(path + ".damaged");
+        settings.Recover();
+        settings.WasRead.ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_mistake_made_by_hand_while_the_app_runs_is_kept_beside()
     {
         var path = Path.Combine(Folder(), "settings.json");
