@@ -59,7 +59,7 @@ internal static class CleanupSection
                 ConnectionTester.Build(() => (
                     settings.Data.CleanupEndpoint,
                     settings.Data.CleanupModel,
-                    settings.Data.CleanupApiKey)),
+                    settings.Data.CleanupApiKey), "cleanup is off"),
                 Panels.Toggle("Read Claude Code replies aloud on /parle and /say", settings.Data.ReadAloudEnabled,
                     v => save(settings.Data with { ReadAloud = v }),
                     "/parle in French, /say in English. Rewritten for speech by the oral model on this "

@@ -417,6 +417,19 @@ public sealed class SettingsPageTests : IDisposable
         (tab == "Cleanup" ? settings.Data.CleanupEndpoint : settings.Data.SttEndpoint).ShouldBe(box.Text);
     }
 
+    [AvaloniaTheory]
+    [Xunit.InlineData("Cleanup", "No endpoint configured — cleanup is off.")]
+    [Xunit.InlineData("Speech", "No endpoint configured — transcription is local.")]
+    public void A_test_without_an_endpoint_says_what_happens_instead(string tab, string expected)
+    {
+        var page = new SettingsPage(new AppSettings(_path), null, Enum.Parse<SettingsTab>(tab));
+        var test = page.GetLogicalDescendants().OfType<TransportKey>().Single(k => k.Content is "TEST CONNECTION");
+
+        test.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+        page.GetLogicalDescendants().OfType<TextBlock>().ShouldContain(t => t.Text == expected);
+    }
+
     /// <summary>One key per slot, so a crossed or forgotten slot shows the wrong name.</summary>
     [AvaloniaFact]
     public void Every_shortcut_shows_its_own_chord_and_an_unbound_one_says_so()

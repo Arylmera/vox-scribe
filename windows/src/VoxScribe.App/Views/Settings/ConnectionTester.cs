@@ -27,8 +27,10 @@ internal static class ConnectionTester
     /// </remarks>
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(8);
 
-    /// <summary>Builds the row; <paramref name="read"/> supplies the current settings.</summary>
-    public static StackPanel Build(Func<(string? Endpoint, string Model, string? Key)> read)
+    /// <summary>Builds the row.</summary>
+    /// <param name="read">Supplies the current settings.</param>
+    /// <param name="without">What happens with no endpoint: "transcription is local".</param>
+    public static StackPanel Build(Func<(string? Endpoint, string Model, string? Key)> read, string without)
     {
         var lamp = new Lamp { VerticalAlignment = VerticalAlignment.Center };
         var status = Panels.Note("Not tested yet.");
@@ -43,7 +45,7 @@ internal static class ConnectionTester
             lamp.IsLit = false;
             status.Text = "Testing…";
             var (endpoint, model, key) = read();
-            var (ok, message) = await TestConnectionAsync(endpoint, model, key);
+            var (ok, message) = await TestConnectionAsync(endpoint, model, key, without);
             lamp.IsLit = true;
             lamp.LampColor = ok ? Tokens.Colors.Positive : Tokens.Colors.Caution;
             status.Text = message;
@@ -79,10 +81,10 @@ internal static class ConnectionTester
     /// trip, plus a check that the configured model is actually routed there.
     /// </summary>
     private static async Task<(bool Ok, string Message)> TestConnectionAsync(
-        string? endpoint, string model, string? apiKey)
+        string? endpoint, string model, string? apiKey, string without)
     {
         if (string.IsNullOrEmpty(endpoint))
-            return (false, "No endpoint configured — transcription is local.");
+            return (false, $"No endpoint configured — {without}.");
         if (EndpointAddress.Complete(endpoint) is not { } address)
             return (false, "That is not a web address — it looks like http://192.168.1.100:4000/v1.");
 

@@ -206,7 +206,7 @@ internal static class SpeechSection
                 Panels.Labelled("MODEL", model),
                 Panels.Labelled("API KEY", apiKey),
                 ConnectionTester.Build(() => (
-                    settings.Data.SttEndpoint, settings.Data.SttModel, settings.Data.SttApiKey)),
+                    settings.Data.SttEndpoint, settings.Data.SttModel, settings.Data.SttApiKey), "transcription is local"),
                 Panels.Note("Takes effect the next time Vox-Scribe starts."),
             },
         };
