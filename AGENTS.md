@@ -229,6 +229,11 @@ breaks the app starts perfectly and then does nothing at all when the key is pre
 it lands in `net10.0-windows/win-x64/` while the copy reads the RID-less path — invisible for
 as long as a stale DLL sits there, and a hard failure in a clean tree.
 
+**A file the app could not read is never written from defaults.** `AppSettings.WasRead` is false
+while `settings.json` is held by another program: nothing is saved until it can be read, and then the
+changes go on top of what it holds. `DictionaryFile` works on lines, not entries, and reads the file
+again before each change, because the Dictionary page invites you to edit it by hand.
+
 **Keep `VoxScribe.Platform.Windows` logic-free.** Anything living there is code CI cannot
 exercise. Retries, debouncing and device-change handling belong in the platform-neutral
 projects behind an interface — those target plain `net10.0`, so `CA1416` turns any accidental

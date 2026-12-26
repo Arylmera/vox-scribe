@@ -111,7 +111,7 @@ your text still lands where the caret is.
   transcribed.
 - **Preview line** — the transcript as it arrives, last 110 characters.
 - **`NOTICE`** — something failed (gateway unreachable, transcription error, speech model
-  not loaded, microphone blocked by Windows privacy settings); the message lingers a few
+  not loaded, microphone that does not open or that Windows privacy settings block); the message lingers a few
   seconds. Details go to the crash log.
 - **`Heard nothing`** — you spoke for 1.5 seconds or more and the microphone picked up no
   speech. The message names the microphone; pick another in Settings → SPEECH.
@@ -143,7 +143,7 @@ caret is still where the text landed. One dictation deep.
 A sidebar with **Home**, **History**, **Dictionary** and **Settings**. Home shows the status
 line (speech engine, cleanup model, push-to-talk key), this week's words, your pace, time
 saved and streak, then the latest dictations with **copy** and **retype** buttons, and the
-four shortcuts at the foot.
+six shortcuts at the foot.
 
 Closing the window hides it to the tray; the app keeps listening for the shortcut. Only
 the tray menu's **Quit** really exits.
