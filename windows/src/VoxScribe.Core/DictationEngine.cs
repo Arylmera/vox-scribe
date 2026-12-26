@@ -89,6 +89,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
     /// <summary>Set once auto-stop has fired this utterance, so it ends the dictation once.</summary>
     private volatile bool _autoStopped;
+    private volatile bool _captureFailed;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -862,6 +863,7 @@ public sealed class DictationEngine : IAsyncDisposable
             _zeroSamples = 0;
             _cancelled = false;
             _autoStopped = false;
+            _captureFailed = false;
             _heard = string.Empty;
             _rolling = null;
             _phrase = null;
@@ -933,9 +935,13 @@ public sealed class DictationEngine : IAsyncDisposable
 #pragma warning disable CA1031 // whatever the driver throws, the user must learn that nothing is being heard
         catch (Exception e) when (!recording.IsCancellationRequested)
         {
+            _captureFailed = true;
             ReportNotice(_capturedSamples == 0
                 ? $"The microphone did not open — check Settings → SPEECH ({e.Message})"
                 : $"The microphone stopped — {e.Message}");
+
+            // Nobody holds the key in toggle mode: end here, or the user goes on talking to nothing.
+            if (ToggleMode) _ = EndAsync();
         }
 #pragma warning restore CA1031
         finally
@@ -1008,8 +1014,8 @@ public sealed class DictationEngine : IAsyncDisposable
         if (spoken.Length == 0)
         {
             // Nothing passed the speech floor: say so, or a turned-down microphone looks like a
-            // broken app. A muted one (exact zeros) has already been reported while recording.
-            if (pending.Length == 0 && _zeroSamples >= 0 && _capturedSamples >= BlockedMicrophoneSeconds * AudioChunk.SampleRate)
+            // broken app. One that is muted (exact zeros) or that failed has already been reported.
+            if (pending.Length == 0 && !_captureFailed && _zeroSamples >= 0 && _capturedSamples >= BlockedMicrophoneSeconds * AudioChunk.SampleRate)
                 ReportNotice($"Heard nothing from {_capture.DeviceName ?? "the microphone"} — is it the right one, and loud enough?");
             return;
         }
