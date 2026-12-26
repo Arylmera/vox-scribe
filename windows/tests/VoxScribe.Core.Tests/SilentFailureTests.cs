@@ -72,6 +72,21 @@ public sealed class SilentFailureTests
         injector.Injected.ShouldBe(["Bonjour."]);
     }
 
+    /// <summary>From the band or --dictate: nobody holds a key.</summary>
+    [Fact]
+    public async Task A_microphone_that_fails_ends_a_dictation_started_without_a_key()
+    {
+        var injector = new RecordingTextInjector();
+        await using var engine = new DictationEngine(
+            new BrokenCapture(1), new FakeHotkeySource(), new FakeTranscriber("Bonjour."), injector, () => [], new FakeClock());
+
+        engine.BeginDictation();
+        await Until(() => injector.Injected.Count > 0 && engine.State == DictationState.Idle);
+
+        engine.State.ShouldBe(DictationState.Idle);
+        injector.Injected.ShouldBe(["Bonjour."]);
+    }
+
     [Fact]
     public async Task A_microphone_that_fails_on_quiet_audio_still_says_why()
     {

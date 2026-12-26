@@ -353,6 +353,7 @@ public sealed class DictationEngine : IAsyncDisposable
     {
         if (State != DictationState.Idle) return;
         Choose(UtteranceMode.Command, clean: true);
+        _keyHeld = false;
         _ = BeginAsync();
     }
 
@@ -367,6 +368,7 @@ public sealed class DictationEngine : IAsyncDisposable
     {
         if (State != DictationState.Idle) return;
         Choose(UtteranceMode.Dictation, clean: false);
+        _keyHeld = false;
         _ = BeginAsync();
     }
 
@@ -812,11 +814,18 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </remarks>
     private void Pressed(UtteranceMode mode, bool clean)
     {
-        if (State == DictationState.Idle) Choose(mode, clean);
+        if (State == DictationState.Idle)
+        {
+            Choose(mode, clean);
+            _keyHeld = true;
+        }
 
         if (ToggleMode) Toggle();
         else _ = BeginAsync();
     }
+
+    /// <summary>Whether a shortcut started this utterance, rather than the band or the command line.</summary>
+    private volatile bool _keyHeld;
 
     private void Choose(UtteranceMode mode, bool clean)
     {
@@ -946,8 +955,9 @@ public sealed class DictationEngine : IAsyncDisposable
                 ? $"The microphone did not open — check Settings → SPEECH ({e.Message})"
                 : $"The microphone stopped — {e.Message}");
 
-            // Nobody holds the key in toggle mode: end here, or the user goes on talking to nothing.
-            if (ToggleMode) _ = EndAsync();
+            // No release will come in toggle mode, nor from the band or --dictate: end here, or the user
+            // goes on talking to nothing.
+            if (ToggleMode || !_keyHeld) _ = EndAsync();
         }
 #pragma warning restore CA1031
         finally
