@@ -44,6 +44,53 @@ public sealed class DictionaryFileTests : IDisposable
     }
 
     [Fact]
+    public void A_hand_edit_made_while_the_app_runs_survives_its_next_change()
+    {
+        var file = new DictionaryFile(_path);
+        var kept = DictionaryEntry.Correction("cloud code", "Claude Code");
+        var dropped = DictionaryEntry.Term("Vercel");
+        file.Add(kept);
+        file.Add(dropped);
+        File.AppendAllText(_path, "\n# my own words\nby hand -> kept\nbroken -> \n");
+
+        file.Add(DictionaryEntry.Term("Anthropic"));
+        file.Update(kept with { Write = "Claude" });
+        file.Remove(dropped.Id);
+
+        File.ReadAllLines(_path)[^6..].ShouldBe(["cloud code -> Claude", "", "# my own words", "by hand -> kept", "broken -> ", "Anthropic"]);
+        file.Entries.Select(e => e.ToFileLine()).ShouldBe(["cloud code -> Claude", "by hand -> kept", "Anthropic"]);
+        new DictionaryFile(_path).Entries.Select(e => e.Write).ShouldBe(file.Entries.Select(e => e.Write));
+    }
+
+    [Fact]
+    public void A_line_changed_both_by_hand_and_in_the_app_keeps_both()
+    {
+        var file = new DictionaryFile(_path);
+        var entry = DictionaryEntry.Correction("cloud code", "Claude Code");
+        file.Add(entry);
+        File.WriteAllText(_path, "cloud code -> Cloud Code");
+
+        file.Update(entry with { Write = "Claude" });
+
+        file.Entries.Select(e => e.Write).ShouldBe(["Cloud Code", "Claude"]);
+        File.ReadAllLines(_path).ShouldBe(["cloud code -> Cloud Code", "cloud code -> Claude"]);
+    }
+
+    [Fact]
+    public void A_file_deleted_while_the_app_runs_comes_back_whole()
+    {
+        var file = new DictionaryFile(_path);
+        file.Add(DictionaryEntry.Term("Anthropic"));
+        var before = File.ReadAllText(_path);
+        File.Delete(_path);
+
+        file.Remove(Guid.NewGuid());
+
+        File.ReadAllText(_path).ShouldBe(before);
+        before.ShouldStartWith("# VoxScribe dictionary");
+    }
+
+    [Fact]
     public void Parses_terms_corrections_comments_and_disabled_entries()
     {
         var entries = DictionaryFile.Parse("""
