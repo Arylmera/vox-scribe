@@ -311,4 +311,5 @@ file with a mistake in it is copied to `settings.json.damaged` before the first 
 edit it while the app runs: the app takes your edit in the next time it saves a setting, and keeps
 its own value only for a setting changed on both sides. A changed endpoint or model of the speech
 engine still needs a restart. A dictionary or a history held at launch looks empty until it can be
-read, then comes back by itself, with what you dictated meanwhile.
+read, then comes back by itself, with what you dictated meanwhile. A setting that cannot be saved works until
+you close the app; the page or the pill says why, and the next save tries it again.

@@ -1,12 +1,17 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Shouldly;
 using VoxScribe.App.Views;
+using VoxScribe.App.Views.Chibi;
 using VoxScribe.Core;
 using VoxScribe.Dictionary;
+using VoxScribe.Testing;
 using Xunit;
 
 namespace VoxScribe.App.Tests;
@@ -61,6 +66,81 @@ public sealed class RefusedSaveTests : IDisposable
         Told(window).ShouldBeFalse();
         store.Records.ShouldBeEmpty();
         window.Close();
+    }
+
+    private (AppSettings Settings, FileStream Held) HeldSettings()
+    {
+        var path = Path.Combine(_dir, "settings.json");
+        var settings = new AppSettings(path);
+        settings.Update(settings.Data with { Mascot = Mascots.All[0].Id });
+        return (settings, new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None));
+    }
+
+    private static DictationEngine Engine() => new(
+        FakeAudioCapture.Tone(1), new FakeHotkeySource(), new FakeTranscriber("hello"), new RecordingTextInjector(), () => []);
+
+    [AvaloniaFact]
+    public void Settings_page()
+    {
+        var (settings, held) = HeldSettings();
+        using var _ = held;
+        var window = Show(new SettingsPage(settings, null, SettingsTab.General));
+        CheckBox History() => window.GetVisualDescendants().OfType<CheckBox>().First();
+        var before = settings.Data;
+
+        History().IsChecked = !History().IsChecked;
+        Dispatcher.UIThread.RunJobs();
+        Told(window).ShouldBeTrue();
+        settings.Data.ShouldNotBe(before, "the change works for now");
+        var again = Show(new SettingsPage(settings, null, SettingsTab.General));
+        Told(again).ShouldBeTrue("a theme pick builds a new page");
+        again.Close();
+
+        held.Dispose();
+        History().IsChecked = !History().IsChecked;
+        Dispatcher.UIThread.RunJobs();
+        Told(window).ShouldBeFalse();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Mascot_drag_and_menu()
+    {
+        var (settings, held) = HeldSettings();
+        using var _ = held;
+        await using var engine = Engine();
+        var hud = new HudWindow(engine, settings, () => { }, () => { });
+        hud.Show();
+        Dispatcher.UIThread.RunJobs();
+        var face = hud.GetVisualDescendants().OfType<Control>().Single(c => c.ContextMenu is not null);
+
+        // A drag ends here too: the move loop returns at once without a real screen.
+        hud.MouseDown(face.TranslatePoint(new Point(face.Bounds.Width / 2, face.Bounds.Height / 2), hud)!.Value, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        settings.Data.MascotX.ShouldNotBeNull();
+        engine.Notice.ShouldStartWith("Setting not saved");
+        engine.ReportNotice("");
+
+        face.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "Hide mascot"))
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        settings.Data.MascotHidden.ShouldBeTrue();
+        engine.Notice.ShouldStartWith("Setting not saved");
+        hud.Close();
+    }
+
+    /// <summary>The tray and the Claude Code band save through this; the tray itself has no headless form.</summary>
+    [AvaloniaFact]
+    public async Task Tray_switch()
+    {
+        var (settings, held) = HeldSettings();
+        using var _ = held;
+        await using var engine = Engine();
+
+        Composition.SaveSetting(settings, engine, settings.Data with { Conversation = true }).ShouldBeFalse();
+        Composition.SaveSetting(settings, null, settings.Data with { Conversation = false }).ShouldBeFalse();
+
+        engine.Notice.ShouldStartWith("Setting not saved");
     }
 
     [AvaloniaTheory]
@@ -133,7 +213,7 @@ public sealed class RefusedSaveTests : IDisposable
         var path = Path.Combine(_dir, "t.jsonl");
         File.WriteAllText(path, "");
         using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-        var failed = new FailedDictations(Path.Combine(_dir, "failed"), new VoxScribe.Testing.FakeTranscriber("hello"), () => [], () => false);
+        var failed = new FailedDictations(Path.Combine(_dir, "failed"), new FakeTranscriber("hello"), () => [], () => false);
         failed.Add(new FailedDictation(DateTimeOffset.UnixEpoch.AddDays(1), new float[1600]));
         var window = Show(new TranscriptionsView(new TranscriptStore(path), failed));
 

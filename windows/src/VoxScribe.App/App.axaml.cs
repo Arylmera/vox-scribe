@@ -239,7 +239,7 @@ public partial class App : Application
             return;
         }
 
-        settings.Update(settings.Data with { MascotHidden = !settings.Data.MascotHidden });
+        SaveFromTray(settings, settings.Data with { MascotHidden = !settings.Data.MascotHidden });
     }
 
     /// <summary>
@@ -260,7 +260,14 @@ public partial class App : Application
 
     private void OnTrayConversation(object? sender, EventArgs e)
     {
-        if (_composition?.Settings is { } settings) settings.Update(settings.Data with { Conversation = !settings.Data.Conversation });
+        if (_composition?.Settings is { } settings) SaveFromTray(settings, settings.Data with { Conversation = !settings.Data.Conversation });
+    }
+
+    /// <summary>Without an engine there is no pill to say that a save was refused: the tooltip does.</summary>
+    private void SaveFromTray(AppSettings settings, SettingsData data)
+    {
+        if (Composition.SaveSetting(settings, _composition?.Engine, data) || _composition?.Engine is not null) return;
+        if (TrayIcon.GetIcons(this) is [var tray, ..]) tray.ToolTipText = $"Vox-Scribe — setting not saved: {settings.Refusal}";
     }
 
     private void OnTrayAlert(object? sender, EventArgs e) => _ = _composition?.ReadAloud?.AlertAsync();

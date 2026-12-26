@@ -131,6 +131,14 @@ public sealed class Composition : IAsyncDisposable
 #pragma warning restore CA1031
     }
 
+    /// <summary>Saves a setting changed outside the Settings page; the pill or the mascot says it when the save is refused.</summary>
+    internal static bool SaveSetting(AppSettings settings, DictationEngine? engine, SettingsData data)
+    {
+        if (settings.TryUpdate(data)) return true;
+        engine?.ReportNotice($"Setting not saved — {settings.Refusal}");
+        return false;
+    }
+
     /// <summary>Keeps the audio of a dictation that could not be transcribed, and says so either way.</summary>
     internal static void KeepLostAudio(DictationEngine engine, bool keepHistory, FailedDictations failed, FailedDictation dictation)
     {
@@ -338,7 +346,7 @@ public sealed class Composition : IAsyncDisposable
                     case MicAction.Start: live.BeginCommand(); break;
                     case MicAction.Stop: live.EndUtterance(); break;
                     case MicAction.Cancel: _ = live.CancelAsync(); break;
-                    case MicAction.Conversation: settings.Update(settings.Data with { Conversation = !settings.Data.Conversation }); break;
+                    case MicAction.Conversation: SaveSetting(settings, live, settings.Data with { Conversation = !settings.Data.Conversation }); break;
                 }
             };
             bridge.Start();

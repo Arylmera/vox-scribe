@@ -59,6 +59,7 @@ internal sealed class SettingsPage : UserControl
     private ShortcutSlot _recordingSlot;
     private IDisposable? _recorder;
     private (string? Mascot, string? Accent) _mascotShown;
+    private readonly TextBlock _problem = Panels.Problem();
 
     /// <summary>Builds the page with <paramref name="tab"/> open.</summary>
     /// <param name="settings">Read and saved by every section.</param>
@@ -152,6 +153,7 @@ internal sealed class SettingsPage : UserControl
             {
                 Panels.Docked(Shell.PageTitle(Shell.Caps("Settings")), Dock.Top),
                 Panels.Docked(tabs, Dock.Top),
+                Panels.Docked(_problem, Dock.Top),
                 new ScrollViewer
                 {
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -166,10 +168,16 @@ internal sealed class SettingsPage : UserControl
         DetachedFromVisualTree += (_, _) => CancelRecording();
 
         // The mascot's own menu picks one too. Posted: that pick can come while a section builds.
-        void OnChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(FollowMascot);
+        void OnChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+        {
+            ShowProblem();
+            FollowMascot();
+        });
         AttachedToVisualTree += (_, _) => _settings.Changed += OnChanged;
         DetachedFromVisualTree += (_, _) => _settings.Changed -= OnChanged;
 
+        _problem.Margin = new Thickness(0, 0, 0, Tokens.Space.Base);
+        ShowProblem();
         ShowAllChords();
         Select(tab);
     }
@@ -275,8 +283,16 @@ internal sealed class SettingsPage : UserControl
 
     private void Save(SettingsData data)
     {
-        _settings.Update(data);
+        _settings.TryUpdate(data);
+        ShowProblem();
         FollowMascot();
+    }
+
+    /// <summary>Read from the settings, so it outlives the rebuild that a theme pick causes.</summary>
+    private void ShowProblem()
+    {
+        _problem.IsVisible = _settings.Refusal is not null;
+        _problem.Text = $"Not saved — {_settings.Refusal} The change works until you close Vox-Scribe, and the next save tries it again.";
     }
 
     private void FollowMascot()

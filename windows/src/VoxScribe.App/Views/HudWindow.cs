@@ -425,7 +425,7 @@ public sealed class HudWindow : Window
         }
 
         if (_settings.Data is { MascotX: { } x, MascotY: { } y } && new PixelPoint(x, y) == _anchor) return;
-        _settings.Update(_settings.Data with { MascotX = _anchor.X, MascotY = _anchor.Y });
+        Composition.SaveSetting(_settings, _engine, _settings.Data with { MascotX = _anchor.X, MascotY = _anchor.Y });
     }
 
     private ContextMenu MascotMenu()
@@ -439,12 +439,12 @@ public sealed class HudWindow : Window
                 ToggleType = MenuItemToggleType.Radio,
                 IsChecked = mascot.Id == _mascot?.Id,
             };
-            item.Click += (_, _) => _settings.Update(_settings.Data with { Mascot = mascot.Id });
+            item.Click += (_, _) => Composition.SaveSetting(_settings, _engine, _settings.Data with { Mascot = mascot.Id });
             characters.Items.Add(item);
         }
 
         var hide = new MenuItem { Header = "Hide mascot" };
-        hide.Click += (_, _) => _settings.Update(_settings.Data with { MascotHidden = true });
+        hide.Click += (_, _) => Composition.SaveSetting(_settings, _engine, _settings.Data with { MascotHidden = true });
 
         var settings = new MenuItem { Header = "Settings…" };
         settings.Click += (_, _) => _showSettings();

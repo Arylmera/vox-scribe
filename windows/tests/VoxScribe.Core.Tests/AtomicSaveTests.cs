@@ -46,6 +46,41 @@ public sealed class AtomicSaveTests : IDisposable
         ShouldKeepItsBytes(At("settings.json"), () => settings.Update(settings.Data with { AnchorFocus = true }));
     }
 
+    /// <summary>The change works at once, and the next save that is taken writes it too.</summary>
+    [Fact]
+    public void A_refused_settings_save_is_told_and_made_up_for()
+    {
+        var path = At("settings.json");
+        var settings = new AppSettings(path);
+        settings.Update(settings.Data with { CleanupModel = "mine" });
+        var changed = 0;
+        settings.Changed += (_, _) => changed++;
+
+        using (Hold(path))
+        {
+            settings.TryUpdate(settings.Data with { KeepHistory = false }).ShouldBeFalse();
+            settings.Refusal.ShouldNotBeNullOrEmpty();
+            settings.Data.KeepHistory.ShouldBeFalse();
+            changed.ShouldBe(1);
+        }
+
+        settings.TryUpdate(settings.Data with { AutoStopSilenceSeconds = 7 }).ShouldBeTrue();
+        settings.Refusal.ShouldBeNull();
+        var data = new AppSettings(path).Data;
+        (data.CleanupModel, data.KeepHistory, data.AutoStopSilenceSeconds).ShouldBe(("mine", false, 7));
+    }
+
+    /// <summary>The key is protected at launch; a refusal there must not stop it.</summary>
+    [Fact]
+    public void A_clear_key_whose_save_is_refused_does_not_stop_the_launch()
+    {
+        var path = At("settings.json");
+        File.WriteAllText(path, """{ "SttApiKey": "sk-made-up" }""");
+        Directory.CreateDirectory(path + ".tmp");
+
+        new AppSettings(path).Data.SttApiKey.ShouldBe("sk-made-up");
+    }
+
     [Fact]
     public void A_failed_dictionary_save_leaves_the_old_file()
     {

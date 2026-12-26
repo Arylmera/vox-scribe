@@ -380,7 +380,7 @@ public sealed class AppSettings
         // A settings file written before keys were protected, or edited by hand, carries one in
         // the clear. Rewriting once here is the whole migration — no subscriber exists yet, so
         // the Changed event fires into nothing.
-        if (OperatingSystem.IsWindows() && clearKey) Update(Data);
+        if (OperatingSystem.IsWindows() && clearKey) TryUpdate(Data);
     }
 
     /// <summary>The default location.</summary>
@@ -413,29 +413,60 @@ public sealed class AppSettings
     /// at launch, <paramref name="data"/> was built on the defaults and never reaches the file: it
     /// lasts until the file can be read, and what the file holds then wins. A hand edit made while the
     /// app runs is taken in first; only a value changed on both sides is the app's.
+    /// A disk that refuses the save throws, after the change has taken effect here: the next save writes
+    /// it too. From a click, use <see cref="TryUpdate"/>.
     /// </remarks>
     public void Update(SettingsData data)
     {
-        bool fromFile;
-        // The pages save from the UI thread, the Claude Code band from a pool thread.
-        lock (_gate)
+        var fromFile = false;
+        try
         {
-            fromFile = ReadAgain();
-            if (!fromFile)
+            // The pages save from the UI thread, the Claude Code band from a pool thread.
+            lock (_gate)
             {
                 // Before the file is touched: a disk that refuses must not undo the change here.
                 Data = data;
-                if (WasRead)
+                fromFile = ReadAgain();
+                if (!fromFile && WasRead)
                 {
                     fromFile = TakeHandEdits(ref data);
                     Data = data;
                     Save(data);
                 }
+
+                Refusal = null;
             }
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Refusal = e.Message;
+            throw;
+        }
+        finally
+        {
+            if (fromFile) ReadFromFile?.Invoke(this, EventArgs.Empty);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
-        if (fromFile) ReadFromFile?.Invoke(this, EventArgs.Empty);
-        Changed?.Invoke(this, EventArgs.Empty);
+    /// <summary>Why the last save was refused, or null when it was written.</summary>
+    public string? Refusal { get; private set; }
+
+    /// <summary>
+    /// <see cref="Update"/> for an event handler, where anything that escapes ends the app. False when
+    /// the disk refused the save, or another program holds the file: <see cref="Refusal"/> says why.
+    /// </summary>
+    public bool TryUpdate(SettingsData data)
+    {
+        try
+        {
+            Update(data);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Tries again to read a file that was held at launch. Does nothing once it was read.</summary>
