@@ -35,7 +35,8 @@ public sealed class DictionaryFile
     private static readonly char[] LineSeparators = ['\n', '\r'];
 
     private readonly string _path;
-    private List<DictionaryEntry> _entries = [];
+    /// <summary>Never changed in place: the engine reads it on its own thread. An edit puts a new list here.</summary>
+    private volatile IReadOnlyList<DictionaryEntry> _entries = [];
 
     /// <summary>Opens (and creates if needed) the dictionary at <paramref name="path"/>.</summary>
     public DictionaryFile(string path)
@@ -122,24 +123,23 @@ public sealed class DictionaryFile
     /// <summary>Adds an entry and saves.</summary>
     public void Add(DictionaryEntry entry)
     {
-        _entries.Add(entry);
+        _entries = [.. _entries, entry];
         Save();
     }
 
     /// <summary>Replaces an entry by id and saves.</summary>
     public void Update(DictionaryEntry entry)
     {
-        var index = _entries.FindIndex(e => e.Id == entry.Id);
-        if (index < 0) return;
+        if (!_entries.Any(e => e.Id == entry.Id)) return;
 
-        _entries[index] = entry;
+        _entries = [.. _entries.Select(e => e.Id == entry.Id ? entry : e)];
         Save();
     }
 
     /// <summary>Removes an entry and saves.</summary>
     public void Remove(Guid id)
     {
-        _entries.RemoveAll(e => e.Id == id);
+        _entries = [.. _entries.Where(e => e.Id != id)];
         Save();
     }
 

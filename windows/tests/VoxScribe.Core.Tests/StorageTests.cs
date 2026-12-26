@@ -21,6 +21,28 @@ public sealed class DictionaryFileTests : IDisposable
         if (File.Exists(_path)) File.Delete(_path);
     }
 
+    /// <summary>The engine reads the entries on its own thread while the page edits them.</summary>
+    [Fact]
+    public void Entries_being_read_do_not_change_under_the_reader()
+    {
+        var file = new DictionaryFile(_path);
+        var kept = DictionaryEntry.Correction("cloud code", "Claude Code");
+        file.Add(kept);
+        file.Add(DictionaryEntry.Correction("whisper flow", "Wispr Flow"));
+
+        var read = new List<DictionaryEntry>();
+        foreach (var entry in file.Entries)
+        {
+            read.Add(entry);
+            file.Add(DictionaryEntry.Correction("a", "b"));
+            file.Update(kept with { Write = "changed" });
+            file.Remove(kept.Id);
+        }
+
+        read.Select(e => e.Write).ShouldBe(["Claude Code", "Wispr Flow"]);
+        file.Entries.Count.ShouldBe(3);
+    }
+
     [Fact]
     public void Parses_terms_corrections_comments_and_disabled_entries()
     {
