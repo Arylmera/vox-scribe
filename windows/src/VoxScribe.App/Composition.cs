@@ -293,8 +293,7 @@ public sealed class Composition : IAsyncDisposable
             if (player is not null)
             {
                 readAloud = new ReadAloud(() => settings.Data, player);
-                // The log only, not the engine's notice: the pill is hidden while idle. The tray
-                // tooltip shows it instead (App).
+                // The log only, not the engine's notice: the tray tooltip shows it, and keeps it (App).
                 readAloud.Failed += (_, message) => Program.LogNotice(message);
                 readAloud.Watch(ReadAloud.DefaultDirectory);
                 var reader = readAloud;

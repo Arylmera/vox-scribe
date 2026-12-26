@@ -68,11 +68,11 @@ public sealed class RefusedSaveTests : IDisposable
         window.Close();
     }
 
-    private (AppSettings Settings, FileStream Held) HeldSettings()
+    private (AppSettings Settings, FileStream Held) HeldSettings(string? mascot = "")
     {
         var path = Path.Combine(_dir, "settings.json");
         var settings = new AppSettings(path);
-        settings.Update(settings.Data with { Mascot = Mascots.All[0].Id });
+        settings.Update(settings.Data with { Mascot = mascot is null ? null : Mascots.All[0].Id });
         return (settings, new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None));
     }
 
@@ -131,16 +131,28 @@ public sealed class RefusedSaveTests : IDisposable
 
     /// <summary>The tray and the Claude Code band save through this; the tray itself has no headless form.</summary>
     [AvaloniaFact]
-    public async Task Tray_switch()
+    public async Task Tray_switch_with_no_mascot_shows_the_pill()
     {
-        var (settings, held) = HeldSettings();
+        var (settings, held) = HeldSettings(mascot: null);
         using var _ = held;
         await using var engine = Engine();
+        var hud = new HudWindow(engine, settings, () => { }, () => { });
+        var line = ((Canvas)((Panel)hud.Content!).Children[1]).Children.OfType<TextBlock>().Single();
+        await Task.Delay(100);
+        Dispatcher.UIThread.RunJobs();
+        hud.IsVisible.ShouldBeFalse();
 
         Composition.SaveSetting(settings, engine, settings.Data with { Conversation = true }).ShouldBeFalse();
-        Composition.SaveSetting(settings, null, settings.Data with { Conversation = false }).ShouldBeFalse();
+        for (var i = 0; i < 100 && string.IsNullOrEmpty(line.Text); i++)
+        {
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
 
-        engine.Notice.ShouldStartWith("Setting not saved");
+        hud.IsVisible.ShouldBeTrue();
+        line.Text.ShouldNotBeNull().ShouldStartWith("Setting not saved");
+        Composition.SaveSetting(settings, null, settings.Data with { Conversation = false }).ShouldBeFalse();
+        hud.Close();
     }
 
     [AvaloniaTheory]

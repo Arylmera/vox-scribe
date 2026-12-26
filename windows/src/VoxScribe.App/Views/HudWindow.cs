@@ -251,8 +251,8 @@ public sealed class HudWindow : Window
 
         if (state == DictationState.Idle)
         {
-            // A failure notice holds the indicator up briefly: the moment the user looks here
-            // is the moment their text failed to appear.
+            // A failure notice holds the indicator up briefly, and brings it back when it was hidden: a
+            // setting that was not saved, or a microphone that failed before the first frame.
             if (_engine.Notice is { Length: > 0 } notice)
             {
                 if (_noticesSeen != _engine.NoticeCount)
@@ -261,9 +261,10 @@ public sealed class HudWindow : Window
                     _noticeAt = _time.GetTimestamp();
                 }
 
-                if (IsVisible && _time.GetElapsedTime(_noticeAt) < Tokens.Motion.NoticeLinger)
+                if (_time.GetElapsedTime(_noticeAt) < Tokens.Motion.NoticeLinger)
                 {
                     Show(new PillState(PillPhase.Notice, 0, _clock.Elapsed, Mode(), notice));
+                    ShowIfHidden(idle: _mascot is not null);
                     return;
                 }
             }
