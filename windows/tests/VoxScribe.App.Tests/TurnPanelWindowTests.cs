@@ -1,7 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Shouldly;
+using VoxScribe.App.Design;
 using VoxScribe.App.Views;
 using VoxScribe.Core;
 using Xunit;
@@ -71,6 +73,35 @@ public sealed class TurnPanelWindowTests
         panel.IsVisible.ShouldBeFalse();
         clicks.ShouldBe(0);
         panel.Close();
+    }
+
+    /// <summary>One panel lives as long as the app, so it must follow a theme picked meanwhile, open or not.</summary>
+    [AvaloniaFact]
+    public void It_follows_the_theme()
+    {
+        static Color Ground(TurnPanelWindow panel) => ((ISolidColorBrush)panel.Background!).Color;
+        static Color Ink(TurnPanelWindow panel) => ((ISolidColorBrush)panel.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Text == Code.Body).Foreground!).Color;
+
+        Themes.Apply("paper", null, dark: false);
+        var panel = new TurnPanelWindow();
+        try
+        {
+            panel.Present([Code]);
+            var before = (Ground(panel), Ink(panel));
+
+            Themes.Apply("mono", null, dark: true);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            (Ground(panel), Ink(panel)).ShouldBe((Tokens.Colors.Deck, Tokens.Colors.InkOnDeck));
+            (Ground(panel), Ink(panel)).ShouldNotBe(before);
+            panel.IsVisible.ShouldBeTrue();
+        }
+        finally
+        {
+            panel.Close();
+            Themes.Apply(Themes.DefaultId, null, false);
+        }
     }
 
     [AvaloniaFact]
