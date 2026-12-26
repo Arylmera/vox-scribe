@@ -119,11 +119,7 @@ internal static class ClaudeSection
     {
         var copy = new TransportKey { Content = "COPY THE LINE" };
         var line = Panels.Note(ClaudePlugin.TerminalFlagLine);
-        copy.Click += async (_, _) =>
-        {
-            if (TopLevel.GetTopLevel(copy)?.Clipboard is { } clipboard)
-                await clipboard.SetTextAsync(ClaudePlugin.TerminalFlagLine);
-        };
+        copy.Click += async (_, _) => await Panels.CopyAsync(TopLevel.GetTopLevel(copy)?.Clipboard, ClaudePlugin.TerminalFlagLine);
 
         return Panels.Labelled("BAND IN A TERMINAL", new StackPanel
         {

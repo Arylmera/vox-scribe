@@ -271,16 +271,7 @@ public sealed class TranscriptionsView : UserControl
         var copy = Panels.DeckButton("COPY");
         copy.Click += async (_, _) =>
         {
-            try
-            {
-                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-                if (clipboard is not null) await clipboard.SetTextAsync(record.Text).ConfigureAwait(true);
-            }
-            catch (Exception)
-            {
-                // Copying is a convenience; clipboard contention from another app must
-                // never take the app down over an async void handler.
-            }
+            await Panels.CopyAsync(TopLevel.GetTopLevel(this)?.Clipboard, record.Text);
 
             copy.Content = "COPIED";
             await Task.Delay(Tokens.Motion.CopyHold).ConfigureAwait(true);

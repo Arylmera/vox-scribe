@@ -267,6 +267,19 @@ internal static class Panels
         return box;
     }
 
+    /// <summary>Copies <paramref name="text"/>. Copying is a convenience: another app holding the clipboard must not end this one.</summary>
+    public static async Task CopyAsync(Avalonia.Input.Platform.IClipboard? clipboard, string text)
+    {
+        try
+        {
+            if (clipboard is not null) await clipboard.SetTextAsync(text).ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+            // The callers are click handlers, where anything that escapes ends the app.
+        }
+    }
+
     /// <summary>A <see cref="Field"/> for a gateway address: one typed without <c>http://</c> gets it.</summary>
     public static TextBox AddressField(string hint, string? value, Action<string?> onCommit)
     {

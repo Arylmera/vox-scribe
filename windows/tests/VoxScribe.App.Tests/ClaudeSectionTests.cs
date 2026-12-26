@@ -27,6 +27,19 @@ public sealed class ClaudeSectionTests
     private static List<string?> Texts(Control section) =>
         [.. section.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)];
 
+    /// <summary>A clipboard another app holds: every call fails, as OpenClipboard does then.</summary>
+    public class HeldClipboard : System.Reflection.DispatchProxy
+    {
+        /// <inheritdoc />
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args) =>
+            throw new InvalidOperationException("OpenClipboard failed");
+    }
+
+    [AvaloniaFact]
+    public async Task A_held_clipboard_does_not_end_the_app() =>
+        await Should.NotThrowAsync(() => VoxScribe.App.Views.Panels.CopyAsync(
+            System.Reflection.DispatchProxy.Create<Avalonia.Input.Platform.IClipboard, HeldClipboard>(), "text"));
+
     [AvaloniaFact]
     public void The_section_holds_the_command_window_title_and_the_terminal_line()
     {
