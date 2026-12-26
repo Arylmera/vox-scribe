@@ -25,7 +25,7 @@ function world(on: On, files: Map<string, string>, cogitator = false, session = 
   on('session.root', () => ({ value: 'C:\\work\\repo' }))
   on('session.cwd', () => ({ value: 'C:\\work\\repo\\sub' }))
   on('fs.exists', ($, e) => ({ value: files.has(slash(e.path)) }))
-  // Beneath ours: Claude Code's own band, an empty box; or Cogitator's, its column beside a side column for the others.
+  // Another plugin's row: an empty box; or Cogitator's, its column beside a side column.
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     if (!cogitator) return Box({ key: 'engine' })
@@ -440,17 +440,19 @@ for (const surface of SURFACES) {
 }
 
 for (const surface of SURFACES) {
-  test(`${surface}: under Cogitator the Vox row sits at the foot of its side column, under the gauges`, async ($, on) => {
+  test(`${surface}: beside Cogitator Vox draws a row of its own and leaves Cogitator's alone`, async ($, on) => {
     const files = new Map([[`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })]])
     const clock = world(on, files, true)
     const ui = await $.ui.mount({ plugin: 'voxscribe', surface, component: 'AbovePrompt', props: PROPS })
     await clock.advance(600)
-    type N = { props?: { key?: string }; children?: unknown[] }
-    const tree = (await ui.drawn()) as N
-    // No column of Vox's own around the band: Cogitator's row is the root, Vox inside its side column, last.
-    expect(tree.props?.key).toBe('cogitator')
-    const beside = (tree.children as N[]).find(c => c?.props?.key === 'cg-beside')
-    expect((beside?.children as N[]).map(c => c?.props?.key)).toEqual(['gauges', 'vox-band'])
+    type N = { props?: { key?: string }; children?: unknown[]; part?: { plugin: string } }
+    const keys = (n: N): unknown[] => [n?.props?.key, ...(n?.children ?? []).flatMap(c => keys(c as N))].filter(Boolean)
+    // Claude Code asks each plugin for its row and stacks them: one each, and neither inside the other.
+    const rows = ((await ui.drawn()) as N).children as N[]
+    expect(rows.map(r => r.part?.plugin).sort()).toEqual(['test', 'voxscribe'])
+    const vox = rows.find(r => r.part?.plugin === 'voxscribe')
+    expect(keys(vox as N).filter(k => k === 'vox-band' || k === 'cogitator')).toEqual(['vox-band'])
+    expect(keys(rows.find(r => r.part?.plugin === 'test') as N)).toEqual(['cogitator', 'cogitator-row', 'cg-beside', 'gauges'])
     expect(await ui.find({ key: 'vox-arm' })).toBeTruthy()
   })
 }
