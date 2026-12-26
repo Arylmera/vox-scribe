@@ -430,6 +430,56 @@ public sealed class SettingsPageTests : IDisposable
         page.GetLogicalDescendants().OfType<TextBlock>().ShouldContain(t => t.Text == expected);
     }
 
+    /// <summary>The page was built on the defaults, because the file was held at launch.</summary>
+    [AvaloniaFact]
+    public void Tabbing_through_an_open_page_does_not_save_what_it_shows()
+    {
+        var kept = new SettingsData() with { CleanupModel = "mine", CleanupApiKey = "sk-made-up", EditModel = "bigger", CleanupEndpoint = "http://keep.test/v1" };
+        new AppSettings(_path).Update(kept);
+        AppSettings settings;
+        SettingsPage page;
+        using (new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            settings = new AppSettings(_path, _ => { });
+            page = new SettingsPage(settings, null, SettingsTab.Cleanup);
+        }
+
+        var window = new Window { Content = page };
+        window.Show();
+        settings.Recover();
+        foreach (var box in page.GetVisualDescendants().OfType<TextBox>().ToArray())
+            box.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Input.InputElement.LostFocusEvent));
+
+        var data = new AppSettings(_path).Data;
+        (data.CleanupModel, data.CleanupApiKey, data.EditModel, data.CleanupEndpoint).ShouldBe(("mine", "sk-made-up", "bigger", "http://keep.test/v1"));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_window_shows_settings_read_late()
+    {
+        new AppSettings(_path).Update(new SettingsData() with { CleanupModel = "mine" });
+        AppSettings settings;
+        MainWindow window;
+        using (new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            settings = new AppSettings(_path, _ => { });
+            var dir = Directory.CreateTempSubdirectory().FullName;
+            window = new MainWindow(new VoxScribe.App.Composition(settings, new DictionaryFile(Path.Combine(dir, "d.txt")), new TranscriptStore(Path.Combine(dir, "t.jsonl")),
+                engine: null, platformAvailable: false, injector: null, readAloud: null, claude: null))
+            { ExitAllowed = true };
+            window.Show();
+            window.ShowSettings(SettingsTab.Cleanup);
+        }
+
+        settings.Recover();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        window.GetVisualDescendants().OfType<TextBox>().ShouldContain(b => b.Text == "mine");
+        window.Close();
+    }
+
     /// <summary>The MASCOT ACCENT row shows only with a mascot, so it tells whether the page followed.</summary>
     [AvaloniaFact]
     public void The_open_appearance_page_follows_a_mascot_picked_from_its_menu()

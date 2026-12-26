@@ -147,7 +147,7 @@ public sealed class Composition : IAsyncDisposable
     public static Composition Create()
     {
         var settings = new AppSettings(AppSettings.DefaultPath);
-        if (!settings.WasRead) Program.LogNotice("settings.json could not be read — defaults are in use, the file is left as it is");
+        if (!settings.WasRead) Program.LogNotice("settings.json could not be read — the defaults are in use");
 
         var dictionary = new DictionaryFile(DictionaryFile.DefaultPath);
         var transcripts = new TranscriptStore(TranscriptStore.DefaultPath);
@@ -283,8 +283,7 @@ public sealed class Composition : IAsyncDisposable
             if (player is not null)
             {
                 readAloud = new ReadAloud(() => settings.Data, player);
-                // The log only, not the engine's notice: the pill is hidden while idle, and a
-                // notice raised then would eat the next dictation failure's linger. The tray
+                // The log only, not the engine's notice: the pill is hidden while idle. The tray
                 // tooltip shows it instead (App).
                 readAloud.Failed += (_, message) => Program.LogNotice(message);
                 readAloud.Watch(ReadAloud.DefaultDirectory);

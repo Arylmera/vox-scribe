@@ -62,6 +62,8 @@ public partial class App : Application
                 });
             }
 
+            if (!settings.WasRead) RecoverSettings(settings);
+
             // The pill only shows while dictating, so a read-aloud failure also lands on the
             // tray tooltip, where it stays until the next one. Raised off the UI thread.
             if (_composition.ReadAloud is { } readAloud && TrayIcon.GetIcons(this) is [var tray, ..])
@@ -159,6 +161,30 @@ public partial class App : Application
         };
         tray.Menu?.Items.Insert(0, item);
         tray.Menu?.Items.Insert(1, new NativeMenuItemSeparator());
+    }
+
+    /// <summary>
+    /// Reads a settings file that was held at launch as soon as it is free, and says so on the tray.
+    /// On the UI thread, where the pages save: no change built on the defaults can slip in between.
+    /// </summary>
+    private void RecoverSettings(AppSettings settings)
+    {
+        var tray = TrayIcon.GetIcons(this)?.FirstOrDefault();
+        if (tray is not null) tray.ToolTipText = "Vox-Scribe — your settings could not be read, the defaults are in use";
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            settings.Recover();
+            if (!settings.WasRead) return;
+            timer.Stop();
+        };
+        settings.Recovered += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            // The speech engine is chosen at launch.
+            if (tray is not null) tray.ToolTipText = "Vox-Scribe — your settings are back, restart to use all of them";
+        });
+        timer.Start();
     }
 
     private void OnTraySettings(object? sender, EventArgs e)

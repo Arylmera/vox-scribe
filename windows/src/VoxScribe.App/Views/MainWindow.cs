@@ -88,6 +88,7 @@ public sealed class MainWindow : Window
         _onThemeChanged = (_, _) => Dispatcher.UIThread.Post(Rebuild);
         Themes.Changed += _onThemeChanged;
         GlassPreference.Changed += _onThemeChanged;
+        if (composition is not null) composition.Settings.Recovered += _onThemeChanged;
         Rebuild();
 
         Opacity = Tokens.Motion.FadeInFrom;
@@ -247,6 +248,7 @@ public sealed class MainWindow : Window
     {
         Themes.Changed -= _onThemeChanged;
         GlassPreference.Changed -= _onThemeChanged;
+        if (_composition is not null) _composition.Settings.Recovered -= _onThemeChanged;
         base.OnClosed(e);
     }
 }

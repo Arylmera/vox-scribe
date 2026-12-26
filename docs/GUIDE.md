@@ -304,5 +304,6 @@ read-aloud toggle under CLEANUP. A failure shows on the tray icon's tooltip.
 
 `%LOCALAPPDATA%\VoxScribe\` holds `settings.json`, `dictionary.txt`, `transcripts.jsonl`
 and the model under `models\parakeet-v3\` (or `parakeet-v2\`). Delete the folder and the app starts fresh.
-If `settings.json` cannot be read, the app starts with the defaults and leaves the file alone. A
+If another program holds `settings.json` at launch, the app starts with the defaults, leaves the
+file alone and reads it as soon as it can: your settings then replace what you changed meanwhile. A
 file with a mistake in it is copied to `settings.json.damaged` before the first save.

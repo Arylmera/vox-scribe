@@ -2,7 +2,6 @@ using VoxScribe.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace VoxScribe.Core;
@@ -352,16 +351,19 @@ public sealed record SettingsData
 public sealed class AppSettings
 {
     private readonly string _path;
+    private readonly Lock _gate = new();
 
     /// <summary>Loads settings from <paramref name="path"/>, or defaults if absent.</summary>
-    public AppSettings(string path)
+    /// <param name="path">The settings file.</param>
+    /// <param name="wait">Waits between two tries at a held file; null sleeps.</param>
+    public AppSettings(string path, Action<TimeSpan>? wait = null)
     {
         _path = path;
         var clearKey = false;
         for (var attempt = 0; attempt < ReadAttempts; attempt++)
         {
             // An antivirus or a backup holds the file for a moment.
-            if (attempt > 0) Thread.Sleep(ReadPause);
+            if (attempt > 0) (wait ?? Thread.Sleep)(ReadPause);
             WasRead = TryLoad(path, out var data, out clearKey, out var damaged);
             Data = data;
             if (WasRead || damaged) break;
@@ -381,30 +383,81 @@ public sealed class AppSettings
 
     /// <summary>
     /// False while the file exists and could not be read: <see cref="Data"/> then started from the
-    /// defaults, which must never replace what the file holds.
+    /// defaults, which must never replace what the file holds. See <see cref="Recover"/>.
     /// </summary>
     public bool WasRead { get; private set; }
 
     private const int ReadAttempts = 10;
     private static readonly TimeSpan ReadPause = TimeSpan.FromMilliseconds(50);
 
-    /// <summary>Raised after a successful save.</summary>
+    /// <summary>Raised when <see cref="Data"/> was replaced.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>Raised when a file that was held at launch has been read: every value may be new.</summary>
+    public event EventHandler? Recovered;
+
     /// <summary>Replaces and persists the settings.</summary>
-    /// <remarks><see cref="Data"/> keeps the keys in the clear; only the file is protected.</remarks>
+    /// <remarks>
+    /// <see cref="Data"/> keeps the keys in the clear; only the file is protected. After a failed read
+    /// at launch, <paramref name="data"/> was built on the defaults and never reaches the file: it
+    /// lasts until the file can be read, and what the file holds then wins.
+    /// </remarks>
     public void Update(SettingsData data)
     {
-        if (!WasRead && !Recover(ref data))
+        bool recovered;
+        // The pages save from the UI thread, the Claude Code band from a pool thread.
+        lock (_gate)
         {
-            // Still held: the change lasts until the app quits, and the next one tries again.
-            Data = data;
-            Changed?.Invoke(this, EventArgs.Empty);
-            return;
+            recovered = ReadAgain();
+            if (!recovered)
+            {
+                Data = data;
+                if (WasRead) Save(data);
+            }
         }
 
-        Data = data;
+        if (recovered) Recovered?.Invoke(this, EventArgs.Empty);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
+    /// <summary>Tries again to read a file that was held at launch. Does nothing once it was read.</summary>
+    public void Recover()
+    {
+        lock (_gate)
+        {
+            if (!ReadAgain()) return;
+        }
+
+        Recovered?.Invoke(this, EventArgs.Empty);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <returns>True when the file was read just now, and <see cref="Data"/> is what it holds.</returns>
+    private bool ReadAgain()
+    {
+        if (WasRead) return false;
+
+        if (TryLoad(_path, out var stored, out _, out var damaged))
+        {
+            Data = stored;
+            WasRead = true;
+            return true;
+        }
+
+        if (damaged)
+        {
+            // Kept beside, then free to be replaced. An earlier copy is not overwritten.
+            var copy = _path + ".damaged";
+            for (var n = 2; File.Exists(copy); n++) copy = $"{_path}.damaged-{n}";
+            File.Copy(_path, copy);
+            WasRead = true;
+        }
+
+        return false;
+    }
+
+    private void Save(SettingsData data)
+    {
         var stored = data with
         {
             SttApiKey = Protect(data.SttApiKey),
@@ -413,45 +466,6 @@ public sealed class AppSettings
 
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         AtomicFile.Write(_path, JsonSerializer.Serialize(stored, SettingsJsonContext.Default.SettingsData));
-
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>
-    /// Makes the file safe to write after a failed read at launch. Readable now: what the app
-    /// changed since is put on top of it. Damaged: it is kept beside, as <c>settings.json.damaged</c>.
-    /// </summary>
-    /// <returns>False when the file still cannot be read.</returns>
-    private bool Recover(ref SettingsData data)
-    {
-        if (TryLoad(_path, out var stored, out _, out var damaged))
-        {
-            data = Merge(stored, data);
-        }
-        else
-        {
-            if (!damaged) return false;
-            File.Copy(_path, _path + ".damaged", overwrite: true);
-        }
-
-        WasRead = true;
-        return true;
-    }
-
-    /// <summary><paramref name="stored"/> with every value of <paramref name="current"/> that is no longer the default.</summary>
-    private static SettingsData Merge(SettingsData stored, SettingsData current)
-    {
-        static JsonObject Json(SettingsData data) =>
-            JsonSerializer.SerializeToNode(data, SettingsJsonContext.Default.SettingsData)!.AsObject();
-
-        var merged = Json(stored);
-        var defaults = Json(new SettingsData());
-        foreach (var (name, value) in Json(current))
-        {
-            if (!JsonNode.DeepEquals(value, defaults[name])) merged[name] = value?.DeepClone();
-        }
-
-        return merged.Deserialize(SettingsJsonContext.Default.SettingsData)!;
     }
 
     /// <summary>Reads the file; false, with the defaults, when it is there and cannot be read or understood.</summary>

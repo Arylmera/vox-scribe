@@ -247,7 +247,7 @@ internal static class Panels
         TextWrapping = TextWrapping.Wrap,
     };
 
-    /// <summary>A settings text box that persists on focus loss; empty saves as null.</summary>
+    /// <summary>A settings text box that persists on focus loss, when its text changed; empty saves as null.</summary>
     public static TextBox Field(string hint, string? value, Action<string?> onCommit)
     {
         var box = new TextBox
@@ -258,10 +258,14 @@ internal static class Panels
             FontSize = Tokens.Fonts.Body,
         };
 
+        // Passing through a box must not save it: the settings may have changed behind the page.
+        var saved = box.Text;
         box.LostFocus += (_, _) =>
         {
+            if (box.Text == saved) return;
             var text = box.Text?.Trim();
             onCommit(string.IsNullOrEmpty(text) ? null : text);
+            saved = box.Text;
         };
 
         return box;

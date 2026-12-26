@@ -44,46 +44,54 @@ public sealed class SettingsMigrationTests
 
     private static string Folder() => Directory.CreateTempSubdirectory("vox-").FullName;
 
-    [Fact]
-    public void Settings_locked_at_launch_are_kept_and_take_in_the_next_change()
+    private static FileStream Hold(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+    /// <summary>A change made on the defaults, a list above all, must not replace what the file holds.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Settings_locked_at_launch_win_once_they_can_be_read(bool byAChange)
     {
         var path = Path.Combine(Folder(), "settings.json");
         var first = new AppSettings(path);
-        first.Update(first.Data with { CleanupEndpoint = "http://keep.test/v1", CleanupApiKey = "sk-made-up", KeepHistory = false, AutoStopSilenceSeconds = 5 });
+        first.Update(first.Data with { CleanupEndpoint = "http://keep.test/v1", CleanupApiKey = "sk-made-up", KeepHistory = false, AutoStopSilenceSeconds = 5, DoubleTapShortcuts = ["Undo"] });
         var before = File.ReadAllText(path);
 
         AppSettings settings;
-        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        var recovered = 0;
+        using (Hold(path))
         {
-            settings = new AppSettings(path);
+            settings = new AppSettings(path, _ => { });
+            settings.Recovered += (_, _) => recovered++;
             settings.WasRead.ShouldBeFalse();
-            settings.Update(settings.Data with { SmartJoin = !settings.Data.SmartJoin });
+            settings.Update(settings.Data with { DoubleTapShortcuts = ["Raw"] });
+            settings.Recover();
+            settings.Data.DoubleTapShortcuts.ShouldBe(["Raw"], "a change still works for now");
         }
 
-        File.ReadAllText(path).ShouldBe(before, "still locked: nothing is written");
-        settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
+        if (byAChange) settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
+        else settings.Recover();
 
+        File.ReadAllText(path).ShouldBe(before);
+        recovered.ShouldBe(1);
         settings.WasRead.ShouldBeTrue();
-        foreach (var data in new[] { settings.Data, new AppSettings(path).Data })
-        {
-            data.CleanupEndpoint.ShouldBe("http://keep.test/v1");
-            data.CleanupApiKey.ShouldBe("sk-made-up");
-            data.KeepHistory.ShouldBeFalse();
-            data.SmartJoin.ShouldBe(!new SettingsData().SmartJoin);
-            data.AutoStopSilenceSeconds.ShouldBe(7);
-        }
+        settings.Data.CleanupApiKey.ShouldBe("sk-made-up");
+        settings.Data.KeepHistory.ShouldBeFalse();
+        settings.Data.DoubleTapShortcuts.ShouldBe(["Undo"]);
+
+        settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
+        var data = new AppSettings(path).Data;
+        (data.CleanupEndpoint, data.AutoStopSilenceSeconds).ShouldBe(("http://keep.test/v1", 7));
     }
 
     [Fact]
-    public async Task Settings_locked_for_a_moment_at_launch_are_read()
+    public void Settings_locked_for_a_moment_at_launch_are_read()
     {
         var path = Path.Combine(Folder(), "settings.json");
         File.WriteAllText(path, """{ "CleanupEndpoint": "http://keep.test/v1" }""");
-        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () => { await Task.Delay(100); await held.DisposeAsync(); });
+        var held = Hold(path);
 
-        var settings = new AppSettings(path);
-        await release;
+        var settings = new AppSettings(path, _ => held.Dispose());
 
         settings.WasRead.ShouldBeTrue();
         settings.Data.CleanupEndpoint.ShouldBe("http://keep.test/v1");
@@ -102,6 +110,12 @@ public sealed class SettingsMigrationTests
         settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
 
         File.ReadAllText(path + ".damaged").ShouldBe(damaged);
+
+        File.WriteAllText(path, "again");
+        settings = new AppSettings(path);
+        settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
+        File.ReadAllText(path + ".damaged").ShouldBe(damaged, "the first copy stays");
+        File.ReadAllText(path + ".damaged-2").ShouldBe("again");
         new AppSettings(path).Data.AutoStopSilenceSeconds.ShouldBe(7);
     }
 
