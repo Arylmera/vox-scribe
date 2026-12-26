@@ -22,6 +22,14 @@ internal sealed class TurnPanelWindow : Window
     private const double PanelHeight = 460;
     private const double ScreenGap = 24;
 
+    // Monokai Pro on the dark deck; on the light one its tints do not read, so deeper ones.
+    private const uint AddedOnDark = 0xFFA9DC76;
+    private const uint AddedOnLight = 0xFF2E7D32;
+    private const uint RemovedOnDark = 0xFFFF6188;
+    private const uint RemovedOnLight = 0xFFC6283F;
+    private const uint HunkOnDark = 0xFF78DCE8;
+    private const uint HunkOnLight = 0xFF007C8A;
+
     private readonly EventHandler _onThemeChanged;
     private StackPanel _blocks = new();
     private IReadOnlyList<PanelBlock> _shown = [];
@@ -86,13 +94,12 @@ internal sealed class TurnPanelWindow : Window
     }
 
     /// <summary>The colour of one line of a diff, or null for the plain ink of a context line.</summary>
-    /// <remarks>Monokai Pro on the dark deck; on the cream one its tints do not read, so deeper ones.</remarks>
     internal static Color? DiffColour(string line, bool dark)
     {
         if (line.StartsWith("+++", StringComparison.Ordinal) || line.StartsWith("---", StringComparison.Ordinal)) return null;
-        if (line.StartsWith('+')) return dark ? Color.FromRgb(0xA9, 0xDC, 0x76) : Color.FromRgb(0x2E, 0x7D, 0x32);
-        if (line.StartsWith('-')) return dark ? Color.FromRgb(0xFF, 0x61, 0x88) : Color.FromRgb(0xC6, 0x28, 0x3F);
-        if (line.StartsWith("@@", StringComparison.Ordinal)) return dark ? Color.FromRgb(0x78, 0xDC, 0xE8) : Color.FromRgb(0x00, 0x7C, 0x8A);
+        if (line.StartsWith('+')) return Color.FromUInt32(dark ? AddedOnDark : AddedOnLight);
+        if (line.StartsWith('-')) return Color.FromUInt32(dark ? RemovedOnDark : RemovedOnLight);
+        if (line.StartsWith("@@", StringComparison.Ordinal)) return Color.FromUInt32(dark ? HunkOnDark : HunkOnLight);
         return null;
     }
 
