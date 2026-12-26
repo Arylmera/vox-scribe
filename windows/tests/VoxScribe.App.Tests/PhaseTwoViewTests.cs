@@ -288,6 +288,25 @@ public sealed class PhaseTwoViewTests
         hud.Close();
     }
 
+    [Theory]
+    [InlineData(true, null, "Transcription failed — audio kept, retry it in History")]
+    [InlineData(true, "Transcription failed — no answer", "Transcription failed — audio kept, retry it in History")]
+    [InlineData(false, null, "Transcription failed — not kept, history is off")]
+    [InlineData(false, "Transcription failed — no answer", "Transcription failed — no answer")]
+    public async Task A_dictation_that_could_not_be_transcribed_is_always_told(bool keepHistory, string? said, string shown)
+    {
+        await using var engine = new DictationEngine(
+            FakeAudioCapture.Tone(1), new FakeHotkeySource(), new FakeTranscriber("hello"), new RecordingTextInjector(), () => []);
+        if (said is not null) engine.ReportNotice(said);
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        var failed = new FailedDictations(folder, new FakeTranscriber("hello"), () => [], () => false);
+
+        Composition.KeepLostAudio(engine, keepHistory, failed, new FailedDictation(DateTimeOffset.Now, new float[1600]));
+
+        engine.Notice.ShouldBe(shown);
+        failed.Count.ShouldBe(keepHistory ? 1 : 0);
+    }
+
     private sealed class Broken : IAudioFileReader
     {
         public float[]? Read(string path, TimeSpan limit) => throw new DllNotFoundException("mfplat.dll");

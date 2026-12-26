@@ -131,6 +131,18 @@ public sealed class Composition : IAsyncDisposable
 #pragma warning restore CA1031
     }
 
+    /// <summary>Keeps the audio of a dictation that could not be transcribed, and says so either way.</summary>
+    internal static void KeepLostAudio(DictationEngine engine, bool keepHistory, FailedDictations failed, FailedDictation dictation)
+    {
+        if (keepHistory && failed.Add(dictation))
+            engine.ReportNotice("Transcription failed — audio kept, retry it in History");
+        // The gateway has given its reason already; the local model alone says nothing.
+        else if (!engine.Notice.StartsWith("Transcription failed", StringComparison.Ordinal))
+            engine.ReportNotice(keepHistory
+                ? "Transcription failed — the audio could not be kept"
+                : "Transcription failed — not kept, history is off");
+    }
+
     /// <summary>Builds the object graph.</summary>
     public static Composition Create()
     {
@@ -353,11 +365,7 @@ public sealed class Composition : IAsyncDisposable
             var failed = failedDictations = new FailedDictations(
                 Core.FailedDictations.DefaultDirectory, transcriber,
                 () => dictionary.Entries, () => settings.Data.SpokenPunctuation);
-            engine.Failed += (_, dictation) =>
-            {
-                if (settings.Data.KeepHistory && failed.Add(dictation))
-                    live.ReportNotice("Transcription failed — audio kept, retry it in History");
-            };
+            engine.Failed += (_, dictation) => KeepLostAudio(live, settings.Data.KeepHistory, failed, dictation);
 
             engine.Completed += (_, result) =>
             {
