@@ -223,10 +223,11 @@ public sealed class TranscriptStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
 
+        // Held at launch: shown even if the save that follows is refused.
+        if (!WasRead) Reload();
+
         lock (_writing)
         {
-            if (!WasRead) Load(path => AtomicFile.Read(path));
-
             // The file first: when it is refused, the list still shows what is saved.
             var changed = change(_records);
             AtomicFile.Write(_path, Lines(changed));

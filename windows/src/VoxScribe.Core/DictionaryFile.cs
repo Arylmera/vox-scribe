@@ -108,10 +108,12 @@ public sealed class DictionaryFile
     /// </summary>
     private void TakeHandEdits()
     {
+        // Held at launch: shown even if the save that follows is refused.
+        if (!WasRead) Reload();
+
         // Gone altogether: the next save brings it back.
         if (!File.Exists(_path)) return;
         var text = AtomicFile.Read(_path);
-        WasRead = true;
         if (text == _onDisk) return;
 
         var known = _entries.ToList();

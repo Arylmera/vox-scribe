@@ -80,9 +80,31 @@ public sealed class AtomicSaveTests : IDisposable
         else file.Recover();
 
         file.WasRead.ShouldBeTrue();
-        changed.ShouldBe(1);
+        changed.ShouldBe(byAChange ? 2 : 1, "read, then changed");
         file.Entries.Select(e => e.Write).ShouldBe(byAChange ? ["Anthropic", "Vercel"] : ["Anthropic"]);
         File.ReadAllText(path).ShouldStartWith("# mine");
+    }
+
+    [Fact]
+    public void Lists_held_at_launch_are_shown_even_when_the_first_change_is_refused()
+    {
+        var (words, history) = (At("dictionary.txt"), At("transcripts.jsonl"));
+        File.WriteAllText(words, "Anthropic\n");
+        new TranscriptStore(history).Add(Record("old"));
+        DictionaryFile file;
+        TranscriptStore store;
+        using (Hold(words))
+        using (Hold(history))
+            (file, store) = (new DictionaryFile(words), new TranscriptStore(history));
+        var changed = 0;
+        store.Changed += (_, _) => changed++;
+
+        ShouldKeepItsBytes(words, () => file.Add(DictionaryEntry.Term("Vercel")));
+        ShouldKeepItsBytes(history, store.Clear);
+
+        file.Entries.ShouldHaveSingleItem().Write.ShouldBe("Anthropic");
+        store.Records.ShouldHaveSingleItem().Text.ShouldBe("old");
+        changed.ShouldBe(1);
     }
 
     /// <summary>What is dictated while the file is held is shown, and written once it is free.</summary>
