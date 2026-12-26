@@ -157,7 +157,7 @@ public sealed class Composition : IAsyncDisposable
 
         if (available)
         {
-            var modelDirectory = settings.Data.ModelDirectory ?? ParakeetTranscriber.Locate();
+            var modelDirectory = ParakeetTranscriber.Locate(settings.Data.ModelDirectory);
 
             // The network layers are built before the engine, so the failure report closes
             // over a slot that is filled once the engine exists. Every failure goes to the
@@ -176,7 +176,7 @@ public sealed class Composition : IAsyncDisposable
                 // Looked up at each load, so a model downloaded later counts without a restart.
                 ? new FallbackTranscriber(
                     new RemoteTranscriber(endpoint, settings.Data.SttModel, settings.Data.SttApiKey, Program.LogNotice),
-                    () => (settings.Data.ModelDirectory ?? ParakeetTranscriber.Locate()) is { } local
+                    () => ParakeetTranscriber.Locate(settings.Data.ModelDirectory) is { } local
                         ? new ParakeetTranscriber(local)
                         : null,
                     message => watching?.ReportNotice(message))

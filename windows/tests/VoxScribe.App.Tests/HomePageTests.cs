@@ -51,6 +51,33 @@ public sealed class HomePageTests
         Named(window, "Type again").Count().ShouldBe(5);
     }
 
+    /// <summary>Both ways, so one of them fails on any PC when the folder is ignored: with a model installed or without.</summary>
+    [AvaloniaTheory]
+    [Xunit.InlineData(true)]
+    [Xunit.InlineData(false)]
+    public void The_model_folder_from_the_settings_decides_whether_there_is_a_model(bool complete)
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        if (complete)
+            foreach (var file in VoxScribe.Speech.ParakeetTranscriber.RequiredFiles) File.WriteAllText(Path.Combine(folder, file), "");
+        var settings = new AppSettings(Path.Combine(folder, "settings.json"));
+        settings.Update(settings.Data with { ModelDirectory = folder });
+
+        var home = Texts(Host(new HomePage(Store(0), settings, _ => { }, _ => Task.CompletedTask)));
+        var speech = Texts(new Window { Content = new SettingsPage(settings, null, SettingsTab.Speech) });
+
+        home.Any(t => t.Contains("Parakeet · local", StringComparison.OrdinalIgnoreCase)).ShouldBe(complete);
+        home.Any(t => t.Contains("No speech model", StringComparison.OrdinalIgnoreCase)).ShouldBe(!complete);
+        speech.ShouldContain(complete ? "Parakeet ready" : "Model not installed");
+        speech.ShouldContain(t => t.Contains(folder));
+
+        static List<string> Texts(Window window)
+        {
+            window.Show();
+            return [.. window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "")];
+        }
+    }
+
     [AvaloniaFact]
     public void The_recent_heading_stays_put_while_the_rows_scroll()
     {
