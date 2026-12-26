@@ -124,18 +124,20 @@ public sealed class SettingsMigrationTests
         fromFile.ShouldBe(1, "its own save is no hand edit");
     }
 
-    [Fact]
-    public void A_snippet_changed_on_both_sides_is_the_one_of_the_app()
+    [Theory]
+    [InlineData("sig", "Sig")]
+    [InlineData("e mail", "e-mail")]
+    public void A_snippet_changed_on_both_sides_is_the_one_of_the_app(string say, string byHand)
     {
         var path = Path.Combine(Folder(), "settings.json");
         var settings = new AppSettings(path);
-        settings.Update(settings.Data with { Snippets = [new Snippet("sig", "A")] });
+        settings.Update(settings.Data with { Snippets = [new Snippet(say, "A")] });
         var other = new AppSettings(path);
-        other.Update(other.Data with { Snippets = [new Snippet("Sig", "B")] });
+        other.Update(other.Data with { Snippets = [new Snippet(byHand, "B")] });
 
-        settings.Update(settings.Data with { Snippets = [new Snippet("sig", "C")] });
+        settings.Update(settings.Data with { Snippets = [new Snippet(say, "C")] });
 
-        settings.Data.Snippets.ShouldBe([new Snippet("sig", "C")]);
+        settings.Data.Snippets.ShouldBe([new Snippet(say, "C")]);
     }
 
     /// <summary>Called by a timer, where anything that escapes ends the app. A folder that is gone refuses the copy.</summary>

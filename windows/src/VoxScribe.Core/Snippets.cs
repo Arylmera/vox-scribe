@@ -24,7 +24,7 @@ public static class Snippets
     /// Letters and digits only, lower case, one space between words. Recognisers add a capital
     /// and a full stop, and differ on hyphens and apostrophes.
     /// </summary>
-    private static string Key(string text)
+    internal static string Key(string text)
     {
         var key = new StringBuilder(text.Length);
         foreach (var c in text.Normalize(NormalizationForm.FormC))

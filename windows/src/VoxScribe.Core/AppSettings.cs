@@ -455,6 +455,7 @@ public sealed class AppSettings
     /// <summary>
     /// <see cref="Update"/> for an event handler, where anything that escapes ends the app. False when
     /// the disk refused the save, or another program holds the file: <see cref="Refusal"/> says why.
+    /// True while a file held since launch waits: nothing is saved then, and the tray says so.
     /// </summary>
     public bool TryUpdate(SettingsData data)
     {
@@ -570,7 +571,10 @@ public sealed class AppSettings
         static List<JsonNode?> Except(List<JsonNode?> rows, List<JsonNode?> others) =>
             [.. rows.Where(r => !others.Any(o => JsonNode.DeepEquals(o, r)))];
 
-        static string? Phrase(JsonNode? row) => row!.AsObject().First().Value?.GetValue<string>();
+        // A snippet as it is looked up: "e-mail" and "e mail" are one phrase.
+        static string? Phrase(JsonNode? row) => row!.AsObject().First() is var (name, value) && name == nameof(Snippet.Say)
+            ? Snippets.Key(value?.GetValue<string>() ?? "")
+            : value?.GetValue<string>();
 
         var removed = Except(Rows(before), Rows(after));
         var added = Except(Rows(after), Rows(before));

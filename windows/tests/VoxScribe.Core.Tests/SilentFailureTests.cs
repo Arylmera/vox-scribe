@@ -72,19 +72,27 @@ public sealed class SilentFailureTests
         injector.Injected.ShouldBe(["Bonjour."]);
     }
 
-    /// <summary>From the band or --dictate: nobody holds a key.</summary>
-    [Fact]
-    public async Task A_microphone_that_fails_ends_a_dictation_started_without_a_key()
+    /// <summary>From the band or --dictate: nobody holds a key, even when the dictation before had one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_microphone_that_fails_ends_a_dictation_started_without_a_key(bool command)
     {
+        var key = new FakeHotkeySource();
         var injector = new RecordingTextInjector();
         await using var engine = new DictationEngine(
-            new BrokenCapture(1), new FakeHotkeySource(), new FakeTranscriber("Bonjour."), injector, () => [], new FakeClock());
-
-        engine.BeginDictation();
+            new BrokenCapture(1), key, new FakeTranscriber("Bonjour."), injector, () => [], new FakeClock());
+        key.Press();
+        key.Release();
         await Until(() => injector.Injected.Count > 0 && engine.State == DictationState.Idle);
 
+        var notices = engine.NoticeCount;
+        if (command) engine.BeginCommand();
+        else engine.BeginDictation();
+        await Until(() => engine.NoticeCount > notices && engine.State == DictationState.Idle);
+
         engine.State.ShouldBe(DictationState.Idle);
-        injector.Injected.ShouldBe(["Bonjour."]);
+        engine.NoticeCount.ShouldBeGreaterThan(notices);
     }
 
     [Fact]
