@@ -348,18 +348,12 @@ public sealed class AppSettings
     public AppSettings(string path)
     {
         _path = path;
-        Data = Load(path);
+        Data = Load(path, out var clearKey);
 
-        // A settings file written before keys were protected still carries them in the
-        // clear. Rewriting once here is the whole migration — no subscriber exists yet, so
+        // A settings file written before keys were protected, or edited by hand, carries one in
+        // the clear. Rewriting once here is the whole migration — no subscriber exists yet, so
         // the Changed event fires into nothing.
-        if (OperatingSystem.IsWindows()
-            && File.Exists(path)
-            && (Data.SttApiKey ?? Data.CleanupApiKey) is not null
-            && !File.ReadAllText(path).Contains(ProtectedPrefix, StringComparison.Ordinal))
-        {
-            Update(Data);
-        }
+        if (OperatingSystem.IsWindows() && clearKey) Update(Data);
     }
 
     /// <summary>The default location.</summary>
@@ -389,8 +383,10 @@ public sealed class AppSettings
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private static SettingsData Load(string path)
+    private static SettingsData Load(string path, out bool clearKey)
     {
+        clearKey = false;
+
         // Corrupt or unreadable settings must never stop the app launching — defaults are
         // always a working configuration.
         try
@@ -399,6 +395,7 @@ public sealed class AppSettings
 
             var data = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJsonContext.Default.SettingsData)
                        ?? new SettingsData();
+            clearKey = IsClear(data.SttApiKey) || IsClear(data.CleanupApiKey);
 
             return data with
             {
@@ -414,6 +411,9 @@ public sealed class AppSettings
 
     /// <summary>Marks a DPAPI-protected value in the settings file.</summary>
     private const string ProtectedPrefix = "dpapi:";
+
+    private static bool IsClear(string? stored) =>
+        !string.IsNullOrEmpty(stored) && !stored.StartsWith(ProtectedPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// Encrypts an API key for the file, per Windows user. Elsewhere — macOS dev machines,

@@ -356,6 +356,24 @@ public sealed class AppSettingsTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("SttApiKey", "CleanupApiKey")]
+    [InlineData("CleanupApiKey", "SttApiKey")]
+    public void A_plaintext_key_beside_a_protected_one_is_migrated_too(string guarded, string clear)
+    {
+        var settings = new AppSettings(_path);
+        settings.Update(settings.Data with { SttApiKey = "sk-made-up-1", CleanupApiKey = "sk-made-up-2" });
+        var file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(_path))!;
+        file[clear] = "sk-made-up-3";
+        File.WriteAllText(_path, file.ToJsonString());
+
+        var reopened = new AppSettings(_path);
+
+        (clear == "SttApiKey" ? reopened.Data.SttApiKey : reopened.Data.CleanupApiKey).ShouldBe("sk-made-up-3");
+        (guarded == "SttApiKey" ? reopened.Data.SttApiKey : reopened.Data.CleanupApiKey).ShouldNotBeNull();
+        if (OperatingSystem.IsWindows()) File.ReadAllText(_path).ShouldNotContain("sk-made-up-3");
+    }
+
     [Fact]
     public void Plaintext_keys_from_an_old_settings_file_are_migrated_on_load()
     {
