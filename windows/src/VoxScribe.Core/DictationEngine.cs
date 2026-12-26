@@ -926,6 +926,14 @@ public sealed class DictationEngine : IAsyncDisposable
         {
             // Normal: the key was released.
         }
+#pragma warning disable CA1031 // whatever the driver throws, the user must learn that nothing is being heard
+        catch (Exception e) when (!recording.IsCancellationRequested)
+        {
+            ReportNotice(_capturedSamples == 0
+                ? $"The microphone did not open — check Settings → SPEECH ({e.Message})"
+                : $"The microphone stopped — {e.Message}");
+        }
+#pragma warning restore CA1031
         finally
         {
             // Capture failed or ended by itself: nothing cancelled it, so nothing else will

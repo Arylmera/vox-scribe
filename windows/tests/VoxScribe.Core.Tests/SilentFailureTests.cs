@@ -1,0 +1,56 @@
+using System.Runtime.CompilerServices;
+using Shouldly;
+using VoxScribe.Abstractions;
+using VoxScribe.Core;
+using VoxScribe.Testing;
+using Xunit;
+
+namespace VoxScribe.CoreTests;
+
+/// <summary>What goes wrong around a dictation is told, and never costs the text.</summary>
+public sealed class SilentFailureTests
+{
+    /// <summary>A microphone that fails after some chunks of speech, or at once.</summary>
+    private sealed class BrokenCapture(int chunks) : IAudioCapture
+    {
+        public bool IsCapturing => false;
+
+        public async IAsyncEnumerable<AudioChunk> CaptureAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            var tone = new float[AudioChunk.SampleRate];
+            for (var i = 0; i < tone.Length; i++) tone[i] = 0.5f * MathF.Sin(2 * MathF.PI * 440 * i / AudioChunk.SampleRate);
+            for (var i = 0; i < chunks; i++) yield return new AudioChunk(tone);
+            throw new InvalidOperationException("device gone");
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 3000 && !done(); i++) await Task.Delay(1);
+    }
+
+    /// <summary>What was heard before the failure is still typed at release.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_microphone_that_fails_says_why(int heard)
+    {
+        var key = new FakeHotkeySource();
+        var injector = new RecordingTextInjector();
+        await using var engine = new DictationEngine(
+            new BrokenCapture(heard), key, new FakeTranscriber("Bonjour."), injector, () => [], new FakeClock());
+
+        key.Press();
+        await Until(() => engine.Notice.Length > 0);
+        key.Release();
+        await Until(() => engine.State == DictationState.Idle);
+
+        engine.State.ShouldBe(DictationState.Idle);
+        engine.Notice.ShouldStartWith(heard == 0 ? "The microphone did not open" : "The microphone stopped");
+        engine.Notice.ShouldContain("device gone");
+        injector.Injected.ShouldBe(heard == 0 ? [] : ["Bonjour."]);
+    }
+}
