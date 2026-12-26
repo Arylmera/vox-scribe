@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -62,6 +61,7 @@ public sealed partial class ClaudeBridge : IDisposable
 
     private readonly string _directory;
     private readonly IClock _clock;
+    private readonly TimeProvider _time;
     private readonly TimeSpan _ackTimeout;
     private readonly Lock _gate = new();
     private readonly Lock _writing = new();
@@ -79,8 +79,10 @@ public sealed partial class ClaudeBridge : IDisposable
     /// <param name="directory">Where the files live; <see cref="DefaultDirectory"/> in the app.</param>
     /// <param name="clock">Judges beats; the system clock by default.</param>
     /// <param name="ackTimeout">How long the module has to acknowledge; 3 s by default.</param>
-    public ClaudeBridge(string directory, IClock? clock = null, TimeSpan? ackTimeout = null)
+    /// <param name="time">Measures that wait; the system's by default.</param>
+    public ClaudeBridge(string directory, IClock? clock = null, TimeSpan? ackTimeout = null, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _directory = directory;
         _clock = clock ?? SystemClock.Instance;
         _ackTimeout = ackTimeout ?? TimeSpan.FromSeconds(3);
@@ -254,8 +256,8 @@ public sealed partial class ClaudeBridge : IDisposable
             return ClaudeDelivery.NoTarget;
         }
 
-        var waited = Stopwatch.StartNew();
-        while (waited.Elapsed < _ackTimeout)
+        var started = _time.GetTimestamp();
+        while (_time.GetElapsedTime(started) < _ackTimeout)
         {
             if (File.Exists(ack))
             {
@@ -266,7 +268,7 @@ public sealed partial class ClaudeBridge : IDisposable
 
             try
             {
-                await Task.Delay(AckPoll, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(AckPoll, _time, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

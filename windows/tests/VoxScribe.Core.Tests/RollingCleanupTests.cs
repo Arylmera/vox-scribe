@@ -200,29 +200,29 @@ public sealed class RollingCleanupTests
     [Fact]
     public async Task After_a_silence_the_next_attempts_are_short_until_the_model_answers()
     {
-        var waits = new List<bool>();
+        var time = new ManualTime();
+        var asked = new List<CancellationToken>();
         var silent = true;
         var rolling = new RollingCleanup(async (text, token) =>
         {
-            if (waits.Count == 0)
-            {
-                waits.Add(token.CanBeCanceled && token.IsCancellationRequested);
-                return new CleanupOutcome(text, Succeeded: false, Answered: false);
-            }
-
+            asked.Add(token);
             if (silent)
             {
-                try { await Task.Delay(TimeSpan.FromSeconds(20), token); }
-                catch (OperationCanceledException) { waits.Add(true); }
+                if (asked.Count == 2) await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 return new CleanupOutcome(text, Succeeded: false, Answered: false);
             }
 
             await Task.Delay(1, token);
             return new CleanupOutcome("Un deux trois.", Succeeded: true);
-        }, afterSilence: TimeSpan.FromMilliseconds(300));
+        }, time: time);
 
-        await SayAsync(rolling, "un", "deux").WaitAsync(TimeSpan.FromSeconds(10));
-        waits.ShouldBe([false, true]);
+        var said = SayAsync(rolling, "un", "deux");
+        for (var i = 0; i < 3000 && asked.Count < 2; i++) await Task.Delay(1);
+        time.Advance(TimeSpan.FromSeconds(4.9));
+        asked[1].IsCancellationRequested.ShouldBeFalse("five seconds, not less");
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        await said.WaitAsync(TimeSpan.FromSeconds(30));
+        asked.Select(token => token.IsCancellationRequested).ShouldBe([false, true]);
         rolling.Text.ShouldBe("un deux");
 
         silent = false;

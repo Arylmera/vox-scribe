@@ -16,9 +16,10 @@ namespace VoxScribe.Core;
 /// <param name="changed">Called after each repair, one at a time. The next repair waits for it.</param>
 /// <param name="limit">The longest wait for one repair; null leaves it to <paramref name="clean"/>.</param>
 /// <param name="afterSilence">The longest wait once the model missed an answer, until it gives one. 5 seconds by default.</param>
+/// <param name="time">Measures both waits; the system's by default.</param>
 public sealed class RollingCleanup(
     Func<string, CancellationToken, Task<CleanupOutcome>> clean, Func<Task>? changed = null,
-    TimeSpan? limit = null, TimeSpan? afterSilence = null)
+    TimeSpan? limit = null, TimeSpan? afterSilence = null, TimeProvider? time = null)
 {
     // Each attempt sends every phrase still in line, so its own timeout would grow with the dictation.
     private readonly TimeSpan _afterSilence = afterSilence ?? TimeSpan.FromSeconds(5);
@@ -144,7 +145,7 @@ public sealed class RollingCleanup(
     {
         try
         {
-            using var timeout = new CancellationTokenSource(_limit);
+            using var timeout = new CancellationTokenSource(_limit, time ?? TimeProvider.System);
             var repair = clean(input, timeout.Token);
             await Task.WhenAny(repair, _stopped.Task, Task.Delay(Timeout.InfiniteTimeSpan, timeout.Token)).ConfigureAwait(false);
             if (repair.IsCompleted && !_stopped.Task.IsCompleted) return await repair.ConfigureAwait(false);
