@@ -310,7 +310,7 @@ public sealed class ReadAloud : IDisposable
     /// <remarks>
     /// Only the last line: a turn writes each block on its own line, and the earlier text
     /// lines are progress notes between tool calls. Sidechain (subagent) and meta lines are
-    /// not the conversation. Unparseable lines are skipped.
+    /// not the conversation. Unparseable lines are skipped, and so is one cut in the middle of an emoji.
     /// </remarks>
     public static string LastReply(IEnumerable<string> lines)
     {
@@ -345,9 +345,9 @@ public sealed class ReadAloud : IDisposable
                 text = Noise.Replace(text, "").Trim();
                 if (text.Length > 0) last = text;
             }
-            catch (JsonException)
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
             {
-                // A partial last line, or not a transcript line at all.
+                // A partial last line, not a transcript line at all, or half an emoji, which GetString refuses.
             }
         }
 
