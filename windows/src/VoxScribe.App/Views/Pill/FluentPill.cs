@@ -102,8 +102,8 @@ internal sealed class FluentPill : PillFace
             _line.TextTrimming = TextTrimming.None;
             _line.Text = working
                 ? state.Mode switch { PillMode.Raw or PillMode.Cmd or PillMode.Orca => "Transcribing…", PillMode.Clean => "Polishing the transcript", PillMode.Edit => "Rewriting the selection" }
-                : state.Phase == PillPhase.Latency ? "Text typed"
-                : state.Toggle ? "Speak now — press again to type" : "Speak now — release to type";
+                : state.Phase == PillPhase.Latency ? state.Mode == PillMode.Orca ? "Text sent" : "Text typed"
+                : $"Speak now — {(state.Toggle ? "press again" : "release")} to {(state.Mode == PillMode.Orca ? "send" : "type")}";
             _line.Foreground = _muted;
         }
 

@@ -36,7 +36,7 @@ public sealed class PillModeTests
         fluent CLEAN: 0:02 · Cleaned / Listening… / Speak now — release to type | 0:02 · Cleaned / Cleaning up… / Polishing the transcript | 2.0s · Cleaned / Done / Text typed | 2.0s · clean 1.0s / Done / Text typed
         fluent CMD: 0:02 · Command / Listening… / Speak now — release to type | 0:02 · Command / Transcribing… / Transcribing… | 2.0s · Command / Done / Text typed | 2.0s · clean 1.0s / Done / Text typed
         fluent EDIT: 0:02 · Edit / Listening… / Speak now — release to type | 0:02 · Edit / Editing… / Rewriting the selection | 2.0s · Edit / Done / Text typed | 2.0s · edit 1.0s / Done / Text typed
-        fluent ORCA: 0:02 · Orca / Listening… / Speak now — release to type | 0:02 · Orca / Transcribing… / Transcribing… | 2.0s · Orca / Done / Text typed | 2.0s · clean 1.0s / Done / Text typed
+        fluent ORCA: 0:02 · Orca / Listening… / Speak now — release to send | 0:02 · Orca / Transcribing… / Transcribing… | 2.0s · Orca / Done / Text sent | 2.0s · clean 1.0s / Done / Text sent
         glass RAW: Listening / 0:02 · raw | Transcribing / 0:02 · raw | Done / 2.0s · raw | Done / 2.0s · 1.0s
         glass CLEAN: Listening / 0:02 · clean | Polishing / 0:02 · clean | Done / 2.0s · clean | Done / 2.0s · 1.0s
         glass CMD: Listening / 0:02 · cmd | Transcribing / 0:02 · cmd | Done / 2.0s · cmd | Done / 2.0s · 1.0s
