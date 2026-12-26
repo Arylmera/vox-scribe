@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.IO;
 using Avalonia.Controls.Documents;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using VoxScribe.Core;
 using Avalonia;
@@ -399,6 +400,133 @@ public sealed class SettingsPageTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [Xunit.InlineData("Cleanup")]
+    [Xunit.InlineData("Speech")]
+    public void An_address_typed_without_its_scheme_is_completed(string tab)
+    {
+        var settings = new AppSettings(_path);
+        var page = new SettingsPage(settings, null, Enum.Parse<SettingsTab>(tab));
+        var box = page.GetLogicalDescendants().OfType<TextBox>()
+            .First(b => b.Watermark?.StartsWith("http://", StringComparison.Ordinal) == true);
+
+        box.Text = "192.168.1.100:4000/v1";
+        box.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Input.InputElement.LostFocusEvent));
+
+        box.Text.ShouldBe("http://192.168.1.100:4000/v1");
+        (tab == "Cleanup" ? settings.Data.CleanupEndpoint : settings.Data.SttEndpoint).ShouldBe(box.Text);
+    }
+
+    [AvaloniaTheory]
+    [Xunit.InlineData("Cleanup", "No endpoint configured — cleanup is off.")]
+    [Xunit.InlineData("Speech", "No endpoint configured — transcription is local.")]
+    public void A_test_without_an_endpoint_says_what_happens_instead(string tab, string expected)
+    {
+        var page = new SettingsPage(new AppSettings(_path), null, Enum.Parse<SettingsTab>(tab));
+        var test = page.GetLogicalDescendants().OfType<TransportKey>().Single(k => k.Content is "TEST CONNECTION");
+
+        test.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+        page.GetLogicalDescendants().OfType<TextBlock>().ShouldContain(t => t.Text == expected);
+    }
+
+    /// <summary>The page was built on the defaults, because the file was held at launch.</summary>
+    [AvaloniaFact]
+    public void Tabbing_through_an_open_page_does_not_save_what_it_shows()
+    {
+        var kept = new SettingsData() with { CleanupModel = "mine", CleanupApiKey = "sk-made-up", EditModel = "bigger", CleanupEndpoint = "http://keep.test/v1" };
+        new AppSettings(_path).Update(kept);
+        AppSettings settings;
+        SettingsPage page;
+        using (new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            settings = new AppSettings(_path, _ => { });
+            page = new SettingsPage(settings, null, SettingsTab.Cleanup);
+        }
+
+        var window = new Window { Content = page };
+        window.Show();
+        settings.Recover();
+        foreach (var box in page.GetVisualDescendants().OfType<TextBox>().ToArray())
+            box.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Input.InputElement.LostFocusEvent));
+
+        var data = new AppSettings(_path).Data;
+        (data.CleanupModel, data.CleanupApiKey, data.EditModel, data.CleanupEndpoint).ShouldBe(("mine", "sk-made-up", "bigger", "http://keep.test/v1"));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_window_shows_settings_read_late()
+    {
+        new AppSettings(_path).Update(new SettingsData() with { CleanupModel = "mine" });
+        AppSettings settings;
+        MainWindow window;
+        using (new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            settings = new AppSettings(_path, _ => { });
+            var dir = Directory.CreateTempSubdirectory().FullName;
+            window = new MainWindow(new VoxScribe.App.Composition(settings, new DictionaryFile(Path.Combine(dir, "d.txt")), new TranscriptStore(Path.Combine(dir, "t.jsonl")),
+                engine: null, platformAvailable: false, injector: null, readAloud: null, claude: null))
+            { ExitAllowed = true };
+            window.Show();
+            window.ShowSettings(SettingsTab.Cleanup);
+        }
+
+        settings.Recover();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        window.GetVisualDescendants().OfType<TextBox>().ShouldContain(b => b.Text == "mine");
+        window.Close();
+    }
+
+    /// <summary>The MASCOT ACCENT row shows only with a mascot, so it tells whether the page followed.</summary>
+    [AvaloniaFact]
+    public void The_open_appearance_page_follows_a_mascot_picked_from_its_menu()
+    {
+        var settings = new AppSettings(_path);
+        var page = new SettingsPage(settings, null, SettingsTab.Appearance);
+        var window = new Window { Content = page };
+        window.Show();
+        bool Accents() => page.GetVisualDescendants().OfType<Silkscreen>().Any(s => s.Text == "MASCOT ACCENT");
+        Accents().ShouldBeFalse();
+
+        settings.Update(settings.Data with { Mascot = VoxScribe.App.Views.Chibi.Mascots.All[0].Id });
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Accents().ShouldBeTrue();
+        window.Close();
+    }
+
+    /// <summary>One key per slot, so a crossed or forgotten slot shows the wrong name.</summary>
+    [AvaloniaFact]
+    public void Every_shortcut_shows_its_own_chord_and_an_unbound_one_says_so()
+    {
+        var settings = new AppSettings(_path);
+        settings.Update(settings.Data with
+        {
+            PushToTalkKeys = [0x70],
+            CleanupPushToTalkKeys = [0x71],
+            UndoKeys = [0x72, 0x73],
+            CommandKeys = [0x74],
+            EditKeys = [],
+            OrcaKeys = [0x75],
+        });
+        var page = new SettingsPage(settings, null, SettingsTab.Shortcuts);
+
+        string? Shown(string label) => page.GetLogicalDescendants().OfType<StackPanel>()
+            .Single(p => p.Children is [Silkscreen s, TransportKey] && s.Text == label)
+            .Children.OfType<TransportKey>().Single().Content as string;
+
+        Shown("RAW").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x70]));
+        Shown("CLEANUP").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x71]));
+        Shown("UNDO").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x72, 0x73]));
+        Shown("COMMAND").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x74]));
+        Shown("EDIT").ShouldBe("NOT BOUND");
+        Shown("ORCA").ShouldBe(VoxScribe.App.Views.Panels.Chord([0x75]));
+    }
+
     [AvaloniaFact]
     public void The_section_area_scrolls()
     {
@@ -406,6 +534,36 @@ public sealed class SettingsPageTests : IDisposable
         new Window { Content = page }.Show();
 
         page.GetVisualDescendants().OfType<ScrollViewer>().ShouldNotBeEmpty();
+    }
+
+    /// <summary>The suite runs on a PC where Orca is in use: only the app's own composition may look at it.</summary>
+    [AvaloniaTheory]
+    [Xunit.InlineData(true)]
+    [Xunit.InlineData(false)]
+    public void The_orca_chat_is_looked_up_only_through_the_composition(bool given)
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        var composition = new VoxScribe.App.Composition(
+            new AppSettings(_path), new DictionaryFile(Path.Combine(dir, "dictionary.txt")), new TranscriptStore(Path.Combine(dir, "t.jsonl")),
+            engine: null, platformAvailable: false, injector: null, readAloud: null, claude: null)
+        {
+            OrcaTarget = given ? () => Task.FromResult("Target: a test chat") : null,
+        };
+        var window = new MainWindow(composition);
+        window.Show();
+        try
+        {
+            window.ShowSettings(SettingsTab.Shortcuts);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsVisible && t.Text?.StartsWith("Target:", StringComparison.Ordinal) == true)
+                .Select(t => t.Text).ShouldBe(given ? ["Target: a test chat"] : []);
+        }
+        finally
+        {
+            window.ExitAllowed = true;
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

@@ -39,11 +39,13 @@ public sealed class HudWindow : Window
     private readonly Action _showMain;
     private readonly Action _showSettings;
     private readonly Stopwatch _clock = new();
-    private readonly Stopwatch _noticeClock = new();
+    private readonly TimeProvider _time;
     private readonly Stopwatch _latencyClock = new();
     private readonly DispatcherTimer _timerTick;
     private readonly TextBlock _announcer = new() { Opacity = 0 };
 
+    private int _noticesSeen;
+    private long _noticeAt;
     private PillFace _face;
     private Mascot? _mascot;
     private (string? Id, bool Hidden, string? Accent) _mascotKey;
@@ -61,8 +63,10 @@ public sealed class HudWindow : Window
     /// <param name="settings">Which indicator, which mascot, and where it sits.</param>
     /// <param name="showMain">Opens the main window (mascot double-click).</param>
     /// <param name="showSettings">Opens Settings → Appearance (mascot menu).</param>
-    public HudWindow(DictationEngine engine, AppSettings settings, Action showMain, Action showSettings)
+    /// <param name="time">Measures how long a notice stays; the system's by default.</param>
+    public HudWindow(DictationEngine engine, AppSettings settings, Action showMain, Action showSettings, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _engine = engine;
         _settings = settings;
         _showMain = showMain;
@@ -156,11 +160,11 @@ public sealed class HudWindow : Window
         _faceStale = true;
     }
 
-    private string Mode() =>
-        _engine.CommandThisUtterance ? "CMD"
-        : _engine.OrcaThisUtterance ? "ORCA"
-        : _engine.EditThisUtterance ? "EDIT"
-        : _engine.CleaningThisUtterance ? "CLEAN" : "RAW";
+    private PillMode Mode() =>
+        _engine.CommandThisUtterance ? PillMode.Cmd
+        : _engine.OrcaThisUtterance ? PillMode.Orca
+        : _engine.EditThisUtterance ? PillMode.Edit
+        : _engine.CleaningThisUtterance ? PillMode.Clean : PillMode.Raw;
 
     private PillFace CreateFace()
     {
@@ -247,20 +251,22 @@ public sealed class HudWindow : Window
 
         if (state == DictationState.Idle)
         {
-            // A failure notice holds the indicator up briefly: the moment the user looks here
-            // is the moment their text failed to appear.
+            // A failure notice holds the indicator up briefly, and brings it back when it was hidden: a
+            // setting that was not saved, or a microphone that failed before the first frame.
             if (_engine.Notice is { Length: > 0 } notice)
             {
-                if (!_noticeClock.IsRunning) _noticeClock.Restart();
-                if (IsVisible && _noticeClock.Elapsed < Tokens.Motion.NoticeLinger)
+                if (_noticesSeen != _engine.NoticeCount)
+                {
+                    _noticesSeen = _engine.NoticeCount;
+                    _noticeAt = _time.GetTimestamp();
+                }
+
+                if (_time.GetElapsedTime(_noticeAt) < Tokens.Motion.NoticeLinger)
                 {
                     Show(new PillState(PillPhase.Notice, 0, _clock.Elapsed, Mode(), notice));
+                    ShowIfHidden(idle: _mascot is not null);
                     return;
                 }
-            }
-            else
-            {
-                _noticeClock.Reset();
             }
 
             // After a clean finish, hold long enough to read the felt latency.
@@ -313,7 +319,8 @@ public sealed class HudWindow : Window
         // Perceptual lift: speech RMS sits low in [0,1]; gain then sqrt makes it visibly move.
         var level = recording ? Math.Sqrt(Math.Clamp(_engine.Level * Tokens.Motion.LevelGain, 0, 1)) : 0;
         Show(new PillState(
-            recording ? PillPhase.Recording : PillPhase.Working, level, _clock.Elapsed, Mode(), _engine.PartialText));
+            recording ? PillPhase.Recording : PillPhase.Working, level, _clock.Elapsed, Mode(), _engine.PartialText,
+            Toggle: _engine.ToggleMode));
 
         ShowIfHidden(idle: false);
     }
@@ -419,7 +426,7 @@ public sealed class HudWindow : Window
         }
 
         if (_settings.Data is { MascotX: { } x, MascotY: { } y } && new PixelPoint(x, y) == _anchor) return;
-        _settings.Update(_settings.Data with { MascotX = _anchor.X, MascotY = _anchor.Y });
+        Composition.SaveSetting(_settings, _engine, _settings.Data with { MascotX = _anchor.X, MascotY = _anchor.Y });
     }
 
     private ContextMenu MascotMenu()
@@ -433,12 +440,12 @@ public sealed class HudWindow : Window
                 ToggleType = MenuItemToggleType.Radio,
                 IsChecked = mascot.Id == _mascot?.Id,
             };
-            item.Click += (_, _) => _settings.Update(_settings.Data with { Mascot = mascot.Id });
+            item.Click += (_, _) => Composition.SaveSetting(_settings, _engine, _settings.Data with { Mascot = mascot.Id });
             characters.Items.Add(item);
         }
 
         var hide = new MenuItem { Header = "Hide mascot" };
-        hide.Click += (_, _) => _settings.Update(_settings.Data with { MascotHidden = true });
+        hide.Click += (_, _) => Composition.SaveSetting(_settings, _engine, _settings.Data with { MascotHidden = true });
 
         var settings = new MenuItem { Header = "Settings…" };
         settings.Click += (_, _) => _showSettings();

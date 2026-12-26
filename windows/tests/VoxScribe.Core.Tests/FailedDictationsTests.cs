@@ -99,6 +99,35 @@ public sealed class FailedDictationsTests : IDisposable
         reopened.Count.ShouldBe(0);
     }
 
+    /// <summary>As while dictating: dictionary, spoken punctuation, one space between phrases and none after a new line.</summary>
+    [Fact]
+    public async Task A_long_recording_is_corrected_and_joined_like_a_dictation()
+    {
+        var recording = new RecordingTranscription(
+            new ScriptedTranscriber(" first à la ligne ", "", "cloud code virgule second", "third"),
+            () => [DictionaryEntry.Correction("cloud code", "Claude Code")], () => true);
+
+        var record = await recording.TranscribeAsync(DateTimeOffset.UnixEpoch, Tone(200), CancellationToken.None);
+
+        record.ShouldNotBeNull().Text.ShouldBe("first\nClaude Code, second third");
+        record.Corrections.ShouldHaveSingleItem().To.ShouldBe("Claude Code");
+    }
+
+    /// <summary>An import or a retry in the first seconds after start.</summary>
+    [Fact]
+    public async Task A_recording_waits_for_the_model_to_load()
+    {
+        var loaded = new TaskCompletionSource();
+        var recording = new RecordingTranscription(
+            new ScriptedTranscriber("hello") { Asked = () => loaded.Task.IsCompleted.ShouldBeTrue() }, () => [], () => false, () => loaded.Task);
+
+        var record = recording.TranscribeAsync(DateTimeOffset.UnixEpoch, Tone(1), CancellationToken.None);
+        record.IsCompleted.ShouldBeFalse();
+        loaded.SetResult();
+
+        (await record).ShouldNotBeNull().Text.ShouldBe("hello");
+    }
+
     [Fact]
     public async Task A_retry_that_fails_again_keeps_the_audio()
     {

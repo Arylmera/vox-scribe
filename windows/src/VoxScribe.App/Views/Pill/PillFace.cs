@@ -28,17 +28,43 @@ internal enum PillPhase
     Idle,
 }
 
+/// <summary>What becomes of the dictation in progress.</summary>
+/// <remarks>
+/// Where a face has its own words for a mode, its switch lists every value with no default arm, so
+/// a mode added here fails the build there (CS8509; CS8524 is off for that). Orb, Mono and Glass's
+/// timer show the value's name, so renaming one changes what they display. Check
+/// <see cref="PillFace.CleanupTail"/> and <c>HudWindow.Mode</c> by hand.
+/// </remarks>
+internal enum PillMode
+{
+    /// <summary>Typed as heard, unless automatic cleanup repairs a phrase.</summary>
+    Raw,
+
+    /// <summary>Tidied, then typed.</summary>
+    Clean,
+
+    /// <summary>Sent to the command window.</summary>
+    Cmd,
+
+    /// <summary>Rewrites the selection.</summary>
+    Edit,
+
+    /// <summary>Sent to an Orca chat.</summary>
+    Orca,
+}
+
 /// <summary>One display frame for a pill face.</summary>
 /// <param name="Phase">What is happening.</param>
 /// <param name="Level">Input level, 0–1, already perceptual (gain + sqrt).</param>
 /// <param name="Elapsed">Utterance time; the latency in <see cref="PillPhase.Latency"/>.</param>
-/// <param name="Mode">"RAW", "CLEAN", "CMD" or "EDIT".</param>
+/// <param name="Mode">Where the text goes, and whether it is tidied.</param>
 /// <param name="Text">Preview or notice text, untruncated; faces show its tail on one line.</param>
 /// <param name="Cleanup">Cleanup time, in <see cref="PillPhase.Latency"/> after a cleaned dictation; null otherwise.</param>
 /// <param name="CleanupFailed">True when that cleanup fell back to the raw text.</param>
+/// <param name="Toggle">True when a second press ends the dictation, not the release.</param>
 internal readonly record struct PillState(
-    PillPhase Phase, double Level, TimeSpan Elapsed, string Mode, string Text,
-    TimeSpan? Cleanup = null, bool CleanupFailed = false);
+    PillPhase Phase, double Level, TimeSpan Elapsed, PillMode Mode, string Text,
+    TimeSpan? Cleanup = null, bool CleanupFailed = false, bool Toggle = false);
 
 /// <summary>
 /// A theme's pill silhouette. Built fresh for each theme (it caches the theme's brushes),
@@ -156,13 +182,16 @@ internal abstract class PillFace : Border
     protected static string Seconds(TimeSpan t) =>
         string.Create(CultureInfo.InvariantCulture, $"{t.TotalSeconds:0.0}s");
 
+    /// <summary>"RAW", "CLEAN", "CMD", "EDIT" or "ORCA".</summary>
+    protected static string ModeTag(PillMode mode) => mode.ToString().ToUpperInvariant();
+
     /// <summary>The timer slot: the latency once done, the clock otherwise.</summary>
     protected static string Timer(PillState s) => s.Phase == PillPhase.Latency ? Seconds(s.Elapsed) : Clock(s.Elapsed);
 
     /// <summary>" · clean 0.7s" / " · edit 0.7s" or " · clean failed", in the latency phase of a cleaned dictation; empty otherwise.</summary>
     protected static string CleanupTail(PillState s) =>
         s.Phase != PillPhase.Latency || s.Cleanup is not { } c ? string.Empty
-        : " · " + (s.Mode == "EDIT" ? "edit" : "clean") + (s.CleanupFailed ? " failed" : " " + Seconds(c));
+        : " · " + (s.Mode == PillMode.Edit ? "edit" : "clean") + (s.CleanupFailed ? " failed" : " " + Seconds(c));
 
     /// <summary>
     /// "1.2s · raw/clean/cmd" normally; in the latency phase of a cleaned dictation, the mode

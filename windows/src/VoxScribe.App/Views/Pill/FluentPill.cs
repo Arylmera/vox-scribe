@@ -83,11 +83,11 @@ internal sealed class FluentPill : PillFace
         _title.Text = state.Phase switch
         {
             PillPhase.Recording => "Listening…",
-            PillPhase.Working => state.Mode switch { "CLEAN" => "Cleaning up…", "EDIT" => "Editing…", _ => "Transcribing…" },
+            PillPhase.Working => state.Mode switch { PillMode.Raw or PillMode.Cmd or PillMode.Orca => "Transcribing…", PillMode.Clean => "Cleaning up…", PillMode.Edit => "Editing…" },
             PillPhase.Notice => "Notice",
             _ => "Done",
         };
-        _meta.Text = TimerLine(state, state.Mode switch { "CLEAN" => "Cleaned", "CMD" => "Command", "EDIT" => "Edit", _ => "Raw" });
+        _meta.Text = TimerLine(state, state.Mode switch { PillMode.Raw => "Raw", PillMode.Clean => "Cleaned", PillMode.Cmd => "Command", PillMode.Edit => "Edit", PillMode.Orca => "Orca" });
 
         var showPreview = HasPreview(state);
         if (showPreview)
@@ -101,8 +101,9 @@ internal sealed class FluentPill : PillFace
             _line.HorizontalAlignment = HorizontalAlignment.Stretch;
             _line.TextTrimming = TextTrimming.None;
             _line.Text = working
-                ? state.Mode switch { "CLEAN" => "Polishing the transcript", "EDIT" => "Rewriting the selection", _ => "Transcribing…" }
-                : state.Phase == PillPhase.Latency ? "Text typed" : "Speak now — release to type";
+                ? state.Mode switch { PillMode.Raw or PillMode.Cmd or PillMode.Orca => "Transcribing…", PillMode.Clean => "Polishing the transcript", PillMode.Edit => "Rewriting the selection" }
+                : state.Phase == PillPhase.Latency ? state.Mode == PillMode.Orca ? "Text sent" : "Text typed"
+                : $"Speak now — {(state.Toggle ? "press again" : "release")} to {(state.Mode == PillMode.Orca ? "send" : "type")}";
             _line.Foreground = _muted;
         }
 

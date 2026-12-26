@@ -111,7 +111,7 @@ your text still lands where the caret is.
   transcribed.
 - **Preview line** — the transcript as it arrives, last 110 characters.
 - **`NOTICE`** — something failed (gateway unreachable, transcription error, speech model
-  not loaded, microphone blocked by Windows privacy settings); the message lingers a few
+  not loaded, microphone that does not open or that Windows privacy settings block); the message lingers a few
   seconds. Details go to the crash log.
 - **`Heard nothing`** — you spoke for 1.5 seconds or more and the microphone picked up no
   speech. The message names the microphone; pick another in Settings → SPEECH.
@@ -143,7 +143,7 @@ caret is still where the text landed. One dictation deep.
 A sidebar with **Home**, **History**, **Dictionary** and **Settings**. Home shows the status
 line (speech engine, cleanup model, push-to-talk key), this week's words, your pace, time
 saved and streak, then the latest dictations with **copy** and **retype** buttons, and the
-four shortcuts at the foot.
+six shortcuts at the foot.
 
 Closing the window hides it to the tray; the app keeps listening for the shortcut. Only
 the tray menu's **Quit** really exits.
@@ -177,7 +177,8 @@ Two kinds of entry:
 
 **ADD** opens the editor with live warnings when a rule would misfire on common words.
 Each entry can be toggled **ON/OFF** without deleting it. **OPEN DICTIONARY.TXT** opens
-the underlying file directly.
+the underlying file directly. You can edit it while the app runs: your lines and comments
+stay when the app next changes the dictionary, which is also when it starts to use them.
 
 **Suggestions.** When the cleanup model has made the same one-word fix in three or more
 dictations (`kubernets → kubernetes`), it appears at the top of the list with **ADD** and
@@ -255,7 +256,8 @@ not wait for the tone, so you can speak straight away. The tone is quiet so that
 reach the transcript, and a higher volume makes that more likely. If text appears that you did
 not say, lower the slider or the speakers, or use a headset.
 
-**API keys are encrypted** with Windows DPAPI before they touch `settings.json`; they are
+**API keys are encrypted** with Windows DPAPI before they touch `settings.json` (one that Windows
+cannot read back stays in the file until you type another); they are
 never stored in plain text.
 
 ## Reading Claude Code replies aloud
@@ -303,3 +305,11 @@ read-aloud toggle under CLEANUP. A failure shows on the tray icon's tooltip.
 
 `%LOCALAPPDATA%\VoxScribe\` holds `settings.json`, `dictionary.txt`, `transcripts.jsonl`
 and the model under `models\parakeet-v3\` (or `parakeet-v2\`). Delete the folder and the app starts fresh.
+If another program holds `settings.json` at launch, the app starts with the defaults, leaves the
+file alone and reads it as soon as it can: your settings then replace what you changed meanwhile. A
+file with a mistake in it is copied to `settings.json.damaged` before the first save. You can also
+edit it while the app runs: the app takes your edit in the next time it saves a setting, and keeps
+its own value only for a setting changed on both sides. A changed endpoint or model of the speech
+engine still needs a restart. A dictionary or a history held at launch looks empty until it can be
+read, then comes back by itself, with what you dictated meanwhile. A setting that cannot be saved works until
+you close the app; the page or the pill says why, and the next save tries it again.

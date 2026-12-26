@@ -46,6 +46,41 @@ public sealed class AtomicSaveTests : IDisposable
         ShouldKeepItsBytes(At("settings.json"), () => settings.Update(settings.Data with { AnchorFocus = true }));
     }
 
+    /// <summary>The change works at once, and the next save that is taken writes it too.</summary>
+    [Fact]
+    public void A_refused_settings_save_is_told_and_made_up_for()
+    {
+        var path = At("settings.json");
+        var settings = new AppSettings(path);
+        settings.Update(settings.Data with { CleanupModel = "mine" });
+        var changed = 0;
+        settings.Changed += (_, _) => changed++;
+
+        using (Hold(path))
+        {
+            settings.TryUpdate(settings.Data with { KeepHistory = false }).ShouldBeFalse();
+            settings.Refusal.ShouldNotBeNullOrEmpty();
+            settings.Data.KeepHistory.ShouldBeFalse();
+            changed.ShouldBe(1);
+        }
+
+        settings.TryUpdate(settings.Data with { AutoStopSilenceSeconds = 7 }).ShouldBeTrue();
+        settings.Refusal.ShouldBeNull();
+        var data = new AppSettings(path).Data;
+        (data.CleanupModel, data.KeepHistory, data.AutoStopSilenceSeconds).ShouldBe(("mine", false, 7));
+    }
+
+    /// <summary>The key is protected at launch; a refusal there must not stop it.</summary>
+    [Fact]
+    public void A_clear_key_whose_save_is_refused_does_not_stop_the_launch()
+    {
+        var path = At("settings.json");
+        File.WriteAllText(path, """{ "SttApiKey": "sk-made-up" }""");
+        Directory.CreateDirectory(path + ".tmp");
+
+        new AppSettings(path).Data.SttApiKey.ShouldBe("sk-made-up");
+    }
+
     [Fact]
     public void A_failed_dictionary_save_leaves_the_old_file()
     {
@@ -53,6 +88,87 @@ public sealed class AtomicSaveTests : IDisposable
         file.Add(DictionaryEntry.Term("Anthropic"));
 
         ShouldKeepItsBytes(At("dictionary.txt"), () => file.Add(DictionaryEntry.Term("Vercel")));
+    }
+
+    private static FileStream Hold(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_dictionary_held_at_launch_comes_back_whole(bool byAChange)
+    {
+        var path = At("dictionary.txt");
+        File.WriteAllText(path, "# mine\nAnthropic\n");
+        DictionaryFile file;
+        var changed = 0;
+        using (Hold(path))
+        {
+            file = new DictionaryFile(path);
+            file.Changed += (_, _) => changed++;
+            file.WasRead.ShouldBeFalse();
+            file.Recover();
+            Should.Throw<IOException>(() => file.Add(DictionaryEntry.Term("Lost")));
+            file.Entries.ShouldBeEmpty();
+        }
+
+        if (byAChange) file.Add(DictionaryEntry.Term("Vercel"));
+        else file.Recover();
+
+        file.WasRead.ShouldBeTrue();
+        changed.ShouldBe(byAChange ? 2 : 1, "read, then changed");
+        file.Entries.Select(e => e.Write).ShouldBe(byAChange ? ["Anthropic", "Vercel"] : ["Anthropic"]);
+        File.ReadAllText(path).ShouldStartWith("# mine");
+    }
+
+    [Fact]
+    public void Lists_held_at_launch_are_shown_even_when_the_first_change_is_refused()
+    {
+        var (words, history) = (At("dictionary.txt"), At("transcripts.jsonl"));
+        File.WriteAllText(words, "Anthropic\n");
+        new TranscriptStore(history).Add(Record("old"));
+        DictionaryFile file;
+        TranscriptStore store;
+        using (Hold(words))
+        using (Hold(history))
+            (file, store) = (new DictionaryFile(words), new TranscriptStore(history));
+        var changed = 0;
+        store.Changed += (_, _) => changed++;
+
+        ShouldKeepItsBytes(words, () => file.Add(DictionaryEntry.Term("Vercel")));
+        ShouldKeepItsBytes(history, store.Clear);
+
+        file.Entries.ShouldHaveSingleItem().Write.ShouldBe("Anthropic");
+        store.Records.ShouldHaveSingleItem().Text.ShouldBe("old");
+        changed.ShouldBe(1);
+    }
+
+    /// <summary>What is dictated while the file is held is shown, and written once it is free.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_history_held_at_launch_comes_back_whole(bool byAChange)
+    {
+        var path = At("transcripts.jsonl");
+        new TranscriptStore(path).Add(Record("old"));
+        TranscriptStore store;
+        using (Hold(path))
+        {
+            store = new TranscriptStore(path);
+            store.WasRead.ShouldBeFalse();
+            store.Add(Record("meanwhile"));
+            store.Recover();
+            store.Records.Select(r => r.Text).ShouldBe(["meanwhile"]);
+            Should.Throw<IOException>(store.Clear);
+            store.Records.Count.ShouldBe(1);
+        }
+
+        if (byAChange) store.Add(Record("new"));
+        else store.Recover();
+
+        string[] expected = byAChange ? ["new", "meanwhile", "old"] : ["meanwhile", "old"];
+        store.WasRead.ShouldBeTrue();
+        store.Records.Select(r => r.Text).ShouldBe(expected);
+        new TranscriptStore(path).Records.Select(r => r.Text).ShouldBe(expected);
     }
 
     [Fact]

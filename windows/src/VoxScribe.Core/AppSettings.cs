@@ -2,6 +2,7 @@ using VoxScribe.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace VoxScribe.Core;
@@ -39,9 +40,9 @@ public sealed record SettingsData
 
     /// <summary>
     /// Toggle mode only: seconds of silence, once speech was heard, that end a dictation.
-    /// 0 turns it off. Default 3.
+    /// 0 turns it off. Default 3. A setter for the reason given on <see cref="DictationSoundVolume"/>.
     /// </summary>
-    public int AutoStopSilenceSeconds { get; init; } = 3;
+    public int AutoStopSilenceSeconds { get; set; } = 3;
 
     /// <summary>
     /// Holds <see cref="VoiceChatMuter.Key"/> down while recording, for a voice chat with a
@@ -140,6 +141,10 @@ public sealed record SettingsData
     /// </summary>
     public string? SttEndpoint { get; init; }
 
+    /// <summary><see cref="SttEndpoint"/> as it can be called, or null: a file edited by hand must never stop the app.</summary>
+    [JsonIgnore]
+    public string? ResolvedSttEndpoint => EndpointAddress.Complete(SttEndpoint);
+
     /// <summary>Model name the remote gateway routes on.</summary>
     public string SttModel { get; set; } = "stt-mac";
 
@@ -187,11 +192,16 @@ public sealed record SettingsData
     /// null to type it as transcribed.
     /// </summary>
     /// <remarks>
-    /// Off by default. The pass costs a LAN round trip between the key release and the text
-    /// appearing, and it is skipped entirely in incremental mode — by the time the utterance
-    /// ends there, every phrase has already been typed.
+    /// Off by default. Most phrases are cleaned while the user still speaks; the last one costs a
+    /// LAN round trip between the key release and the text appearing. With
+    /// <see cref="IncrementalInjection"/> a sentence is typed once it is settled, or a raw phrase once
+    /// it is repaired, because typed text is never taken back.
     /// </remarks>
     public string? CleanupEndpoint { get; init; }
+
+    /// <summary><see cref="CleanupEndpoint"/> as it can be called, or null.</summary>
+    [JsonIgnore]
+    public string? ResolvedCleanupEndpoint => EndpointAddress.Complete(CleanupEndpoint);
 
     /// <summary>Alias the gateway routes the cleanup call on.</summary>
     /// <remarks>
@@ -304,7 +314,7 @@ public sealed record SettingsData
     public string? AudioDeviceId { get; init; }
 
     /// <summary>
-    /// Visual theme id: "paper" (the default), "orb", "tide", "mono" or "fluent". Unknown
+    /// Visual theme id: "paper" (the default), "orb", "tide", "mono", "fluent" or "glass". Unknown
     /// values — including the retired "deep-field", "signal-house" and "manuscript" — fall back
     /// to Paper, so old or hand-edited files keep working.
     /// </summary>
@@ -342,77 +352,293 @@ public sealed record SettingsData
 public sealed class AppSettings
 {
     private readonly string _path;
+    private readonly Lock _gate = new();
+
+    /// <summary>The keys Windows could not decrypt, as the file holds them: kept until another one is typed.</summary>
+    private string? _sealedStt, _sealedCleanup;
+
+    /// <summary>The file as last read or written, to notice a hand edit and to know what the app changed since.</summary>
+    private string? _onDisk;
+    private SettingsData _saved = new();
 
     /// <summary>Loads settings from <paramref name="path"/>, or defaults if absent.</summary>
-    public AppSettings(string path)
+    /// <param name="path">The settings file.</param>
+    /// <param name="wait">Waits between two tries at a held file; null sleeps.</param>
+    public AppSettings(string path, Action<TimeSpan>? wait = null)
     {
         _path = path;
-        Data = Load(path);
-
-        // A settings file written before keys were protected still carries them in the
-        // clear. Rewriting once here is the whole migration — no subscriber exists yet, so
-        // the Changed event fires into nothing.
-        if (OperatingSystem.IsWindows()
-            && File.Exists(path)
-            && (Data.SttApiKey ?? Data.CleanupApiKey) is not null
-            && !File.ReadAllText(path).Contains(ProtectedPrefix, StringComparison.Ordinal))
+        var clearKey = false;
+        for (var attempt = 0; attempt < ReadAttempts; attempt++)
         {
-            Update(Data);
+            // An antivirus or a backup holds the file for a moment.
+            if (attempt > 0) (wait ?? Thread.Sleep)(ReadPause);
+            WasRead = TryLoad(path, out var data, out clearKey, out var damaged);
+            Data = data;
+            if (WasRead || damaged) break;
         }
+
+        // A settings file written before keys were protected, or edited by hand, carries one in
+        // the clear. Rewriting once here is the whole migration — no subscriber exists yet, so
+        // the Changed event fires into nothing.
+        if (OperatingSystem.IsWindows() && clearKey) TryUpdate(Data);
     }
 
     /// <summary>The default location.</summary>
     public static string DefaultPath => DataDirectory.File("settings.json");
 
     /// <summary>Current values.</summary>
-    public SettingsData Data { get; private set; }
+    public SettingsData Data { get; private set; } = new();
 
-    /// <summary>Raised after a successful save.</summary>
+    /// <summary>
+    /// False while the file exists and could not be read: <see cref="Data"/> then started from the
+    /// defaults, which must never replace what the file holds. See <see cref="Recover"/>.
+    /// </summary>
+    public bool WasRead { get; private set; }
+
+    private const int ReadAttempts = 10;
+    private static readonly TimeSpan ReadPause = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>Raised when <see cref="Data"/> was replaced.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>
+    /// Raised when values came from the file after launch: it was held then, or was edited by hand
+    /// since. Every value may be new.
+    /// </summary>
+    public event EventHandler? ReadFromFile;
+
     /// <summary>Replaces and persists the settings.</summary>
-    /// <remarks><see cref="Data"/> keeps the keys in the clear; only the file is protected.</remarks>
+    /// <remarks>
+    /// <see cref="Data"/> keeps the keys in the clear; only the file is protected. After a failed read
+    /// at launch, <paramref name="data"/> was built on the defaults and never reaches the file: it
+    /// lasts until the file can be read, and what the file holds then wins. A hand edit made while the
+    /// app runs is taken in first; only a value changed on both sides is the app's.
+    /// A disk that refuses the save throws, after the change has taken effect here: the next save writes
+    /// it too. From a click, use <see cref="TryUpdate"/>.
+    /// </remarks>
     public void Update(SettingsData data)
     {
-        Data = data;
-
-        var stored = data with
+        var fromFile = false;
+        try
         {
-            SttApiKey = Protect(data.SttApiKey),
-            CleanupApiKey = Protect(data.CleanupApiKey),
-        };
+            // The pages save from the UI thread, the Claude Code band from a pool thread.
+            lock (_gate)
+            {
+                // Before the file is touched: a disk that refuses must not undo the change here.
+                Data = data;
+                fromFile = ReadAgain();
+                if (!fromFile && WasRead)
+                {
+                    fromFile = TakeHandEdits(ref data);
+                    Data = data;
+                    Save(data);
+                }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        AtomicFile.Write(_path, JsonSerializer.Serialize(stored, SettingsJsonContext.Default.SettingsData));
+                Refusal = null;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Refusal = e.Message;
+            throw;
+        }
+        finally
+        {
+            if (fromFile) ReadFromFile?.Invoke(this, EventArgs.Empty);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
+    /// <summary>Why the last save was refused, or null when it was written.</summary>
+    public string? Refusal { get; private set; }
+
+    /// <summary>
+    /// <see cref="Update"/> for an event handler, where anything that escapes ends the app. False when
+    /// the disk refused the save, or another program holds the file: <see cref="Refusal"/> says why.
+    /// True while a file held since launch waits: nothing is saved then, and the tray says so.
+    /// </summary>
+    public bool TryUpdate(SettingsData data)
+    {
+        try
+        {
+            Update(data);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Tries again to read a file that was held at launch. Does nothing once it was read.</summary>
+    public void Recover()
+    {
+        lock (_gate)
+        {
+            try
+            {
+                if (!ReadAgain()) return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The damaged file could not be copied. It stays as it is, and the next try is a second away.
+                return;
+            }
+        }
+
+        ReadFromFile?.Invoke(this, EventArgs.Empty);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private static SettingsData Load(string path)
+    /// <returns>True when the file was read just now, and <see cref="Data"/> is what it holds.</returns>
+    private bool ReadAgain()
     {
+        if (WasRead) return false;
+
+        if (TryLoad(_path, out var stored, out _, out var damaged))
+        {
+            Data = stored;
+            WasRead = true;
+            return true;
+        }
+
+        if (damaged)
+        {
+            KeepDamaged();
+            WasRead = true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Copies a file nobody can read beside, so that it is free to be replaced. An earlier copy is not overwritten.</summary>
+    private void KeepDamaged()
+    {
+        var text = File.ReadAllText(_path);
+        var copy = _path + ".damaged";
+        for (var n = 2; File.Exists(copy); n++) copy = $"{_path}.damaged-{n}";
+        File.Copy(_path, copy);
+        _onDisk = text;
+    }
+
+    /// <summary>Puts what the app changed in <paramref name="data"/> on top of a file edited by hand since the last save.</summary>
+    /// <returns>True when the file had something new.</returns>
+    private bool TakeHandEdits(ref SettingsData data)
+    {
+        // Gone altogether: the save brings it back.
+        if (!File.Exists(_path) || AtomicFile.Read(_path) == _onDisk) return false;
+
+        var before = _saved;
+        if (TryLoad(_path, out var stored, out _, out var damaged))
+        {
+            data = Merge(stored, before, data);
+            return true;
+        }
+
+        if (!damaged) throw new IOException("settings.json is held by another program");
+        KeepDamaged();
+        return false;
+    }
+
+    /// <summary><paramref name="stored"/> with every value that differs between <paramref name="before"/> and <paramref name="after"/>.</summary>
+    private static SettingsData Merge(SettingsData stored, SettingsData before, SettingsData after)
+    {
+        static JsonObject Json(SettingsData data) =>
+            JsonSerializer.SerializeToNode(data, SettingsJsonContext.Default.SettingsData)!.AsObject();
+
+        var (merged, old) = (Json(stored), Json(before));
+        foreach (var (name, value) in Json(after))
+        {
+            if (JsonNode.DeepEquals(value, old[name])) continue;
+            merged[name] = IsRows(merged[name]) && IsRows(old[name]) && IsRows(value)
+                ? MergeRows(merged[name], old[name], value)
+                : value?.DeepClone();
+        }
+
+        return merged.Deserialize(SettingsJsonContext.Default.SettingsData)!;
+    }
+
+    /// <summary>Snippets and tones, or none of them. A shortcut is a list too, but means nothing in pieces.</summary>
+    private static bool IsRows(JsonNode? node) => node is null || (node is JsonArray rows && rows.All(r => r is JsonObject));
+
+    /// <summary>
+    /// The rows added on either side are kept, and the ones removed on either side are gone. The app's
+    /// row replaces one of the same phrase: the first of two would hide the other.
+    /// </summary>
+    private static JsonArray MergeRows(JsonNode? stored, JsonNode? before, JsonNode? after)
+    {
+        static List<JsonNode?> Rows(JsonNode? node) => node is JsonArray rows ? [.. rows] : [];
+        static List<JsonNode?> Except(List<JsonNode?> rows, List<JsonNode?> others) =>
+            [.. rows.Where(r => !others.Any(o => JsonNode.DeepEquals(o, r)))];
+
+        // A snippet as it is looked up: "e-mail" and "e mail" are one phrase.
+        static string? Phrase(JsonNode? row) => row!.AsObject().First() is var (name, value) && name == nameof(Snippet.Say)
+            ? Snippets.Key(value?.GetValue<string>() ?? "")
+            : value?.GetValue<string>();
+
+        var removed = Except(Rows(before), Rows(after));
+        var added = Except(Rows(after), Rows(before));
+        var kept = Except(Rows(stored), removed)
+            .Where(r => !added.Any(a => string.Equals(Phrase(a), Phrase(r), StringComparison.OrdinalIgnoreCase)));
+        return [.. kept.Concat(added).Select(r => r?.DeepClone())];
+    }
+
+    private void Save(SettingsData data)
+    {
+        if (!string.IsNullOrEmpty(data.SttApiKey)) _sealedStt = null;
+        if (!string.IsNullOrEmpty(data.CleanupApiKey)) _sealedCleanup = null;
+        var stored = data with
+        {
+            SttApiKey = _sealedStt ?? Protect(data.SttApiKey),
+            CleanupApiKey = _sealedCleanup ?? Protect(data.CleanupApiKey),
+        };
+
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        var text = JsonSerializer.Serialize(stored, SettingsJsonContext.Default.SettingsData);
+        AtomicFile.Write(_path, text);
+        (_onDisk, _saved) = (text, data);
+    }
+
+    /// <summary>Reads the file; false, with the defaults, when it is there and cannot be read or understood.</summary>
+    private bool TryLoad(string path, out SettingsData data, out bool clearKey, out bool damaged)
+    {
+        data = new SettingsData();
+        clearKey = damaged = false;
+
         // Corrupt or unreadable settings must never stop the app launching — defaults are
         // always a working configuration.
         try
         {
-            if (!File.Exists(path)) return new SettingsData();
+            if (!File.Exists(path)) return true;
 
-            var data = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJsonContext.Default.SettingsData)
-                       ?? new SettingsData();
+            var text = File.ReadAllText(path);
+            data = JsonSerializer.Deserialize(text, SettingsJsonContext.Default.SettingsData)
+                   ?? new SettingsData();
+            clearKey = IsClear(data.SttApiKey) || IsClear(data.CleanupApiKey);
 
-            return data with
+            var stored = data;
+            data = data with
             {
                 SttApiKey = Unprotect(data.SttApiKey),
                 CleanupApiKey = Unprotect(data.CleanupApiKey),
             };
+            _sealedStt = data.SttApiKey is null ? stored.SttApiKey : null;
+            _sealedCleanup = data.CleanupApiKey is null ? stored.CleanupApiKey : null;
+            (_onDisk, _saved) = (text, data);
+            return true;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
-            return new SettingsData();
+            damaged = e is JsonException;
+            return false;
         }
     }
 
     /// <summary>Marks a DPAPI-protected value in the settings file.</summary>
     private const string ProtectedPrefix = "dpapi:";
+
+    private static bool IsClear(string? stored) =>
+        !string.IsNullOrEmpty(stored) && !stored.StartsWith(ProtectedPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// Encrypts an API key for the file, per Windows user. Elsewhere — macOS dev machines,
@@ -430,7 +656,7 @@ public sealed class AppSettings
     /// <summary>
     /// Decrypts a stored key. A value that cannot be decrypted — another user's profile, a
     /// copied settings file, a non-Windows machine — becomes null: an unauthenticated
-    /// endpoint is a readable failure, a garbled bearer header is not.
+    /// endpoint is a readable failure, a garbled bearer header is not. The file keeps it.
     /// </summary>
     private static string? Unprotect(string? stored)
     {

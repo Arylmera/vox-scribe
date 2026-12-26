@@ -1,5 +1,6 @@
 using VoxScribe.Abstractions;
 using VoxScribe.Speech;
+using VoxScribe.Testing;
 using Xunit;
 
 namespace VoxScribe.App.Tests;
@@ -129,59 +130,6 @@ public sealed class FallbackTranscriberTests : IDisposable
         {
             Disposed = true;
             return ValueTask.CompletedTask;
-        }
-    }
-
-    /// <summary>A clock that moves only when told, and fires its timers on the way.</summary>
-    private sealed class ManualTime : TimeProvider
-    {
-        private readonly List<Timer> _timers = [];
-        private long _now = 1;
-
-        /// <summary>The real timer uses a coarser clock than the stopwatch.</summary>
-        public TimeSpan FiresEarlyBy { get; set; }
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => _now;
-
-        public void Advance(TimeSpan by)
-        {
-            _now += by.Ticks;
-            foreach (var timer in _timers.ToArray()) timer.FireIfDue();
-        }
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new Timer(this, callback, state);
-            _timers.Add(timer);
-            timer.Change(dueTime, period);
-            return timer;
-        }
-
-        private sealed class Timer(ManualTime owner, TimerCallback callback, object? state) : ITimer
-        {
-            private long? _due;
-
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                _due = dueTime == Timeout.InfiniteTimeSpan ? null : owner._now + dueTime.Ticks;
-                return true;
-            }
-
-            public void FireIfDue()
-            {
-                if (_due is not { } due || due > owner._now + owner.FiresEarlyBy.Ticks) return;
-                _due = null;
-                callback(state);
-            }
-
-            public void Dispose() => _due = null;
-
-            public ValueTask DisposeAsync()
-            {
-                Dispose();
-                return ValueTask.CompletedTask;
-            }
         }
     }
 }

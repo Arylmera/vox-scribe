@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
 using VoxScribe.Core;
@@ -19,6 +20,22 @@ internal static class ClaudeSection
             settings.Data.CommandWindowTitle,
             v => save(settings.Data with { CommandWindowTitle = v ?? "Claude" }));
 
+        var conversation = Panels.Toggle("Conversation mode", settings.Data.Conversation,
+            v => { if (v != settings.Data.Conversation) save(settings.Data with { Conversation = v }); },
+            "Every reply of the armed session is read aloud, and its code shown in a "
+            + "panel. While a session is armed, every dictation goes to it, whichever window has "
+            + "focus. Any shortcut stops the voice.");
+
+        // The tray and the band flip it too, the band from a pool thread.
+        void OnChanged(object? sender, EventArgs e) =>
+            Dispatcher.UIThread.Post(() => conversation.IsChecked = settings.Data.Conversation);
+        conversation.AttachedToVisualTree += (_, _) =>
+        {
+            conversation.IsChecked = settings.Data.Conversation;
+            settings.Changed += OnChanged;
+        };
+        conversation.DetachedFromVisualTree += (_, _) => settings.Changed -= OnChanged;
+
         return Panels.Section("CLAUDE CODE", new StackPanel
         {
             Spacing = Tokens.Space.Snug,
@@ -29,11 +46,7 @@ internal static class ClaudeSection
                     + "arm a session as the command shortcut's target, talk to it with a click, "
                     + "or have its last reply read aloud. It applies to new sessions, or after /reload-plugins."),
                 TerminalBlock(),
-                Panels.Toggle("Conversation mode", settings.Data.Conversation,
-                    v => save(settings.Data with { Conversation = v }),
-                    "Every reply of the armed session is read aloud, and its code shown in a "
-                    + "panel. While a session is armed, every dictation goes to it, whichever window has "
-                    + "focus. Any shortcut stops the voice."),
+                conversation,
                 Panels.Toggle("Speak progress in conversation", settings.Data.ProgressVoiceEnabled,
                     v => save(settings.Data with { ProgressVoice = v }),
                     "Claude's short notes between tools are read as it works. Off, only final replies are read."),
@@ -119,11 +132,7 @@ internal static class ClaudeSection
     {
         var copy = new TransportKey { Content = "COPY THE LINE" };
         var line = Panels.Note(ClaudePlugin.TerminalFlagLine);
-        copy.Click += async (_, _) =>
-        {
-            if (TopLevel.GetTopLevel(copy)?.Clipboard is { } clipboard)
-                await clipboard.SetTextAsync(ClaudePlugin.TerminalFlagLine);
-        };
+        copy.Click += async (_, _) => await Panels.CopyAsync(TopLevel.GetTopLevel(copy)?.Clipboard, ClaudePlugin.TerminalFlagLine);
 
         return Panels.Labelled("BAND IN A TERMINAL", new StackPanel
         {

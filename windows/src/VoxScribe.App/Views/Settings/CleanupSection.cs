@@ -10,7 +10,7 @@ internal static class CleanupSection
     /// <summary>Builds the section.</summary>
     public static Control Build(AppSettings settings, Action<SettingsData> save)
     {
-        var endpoint = Panels.Field("http://192.168.1.100:4000/v1  (empty = type it as transcribed)",
+        var endpoint = Panels.AddressField("http://192.168.1.100:4000/v1  (empty = type it as transcribed)",
             settings.Data.CleanupEndpoint,
             v => save(settings.Data with { CleanupEndpoint = v }));
         var model = Panels.Field("Alias the gateway routes on",
@@ -59,7 +59,7 @@ internal static class CleanupSection
                 ConnectionTester.Build(() => (
                     settings.Data.CleanupEndpoint,
                     settings.Data.CleanupModel,
-                    settings.Data.CleanupApiKey)),
+                    settings.Data.CleanupApiKey), "cleanup is off"),
                 Panels.Toggle("Read Claude Code replies aloud on /parle and /say", settings.Data.ReadAloudEnabled,
                     v => save(settings.Data with { ReadAloud = v }),
                     "/parle in French, /say in English. Rewritten for speech by the oral model on this "

@@ -62,6 +62,9 @@ public partial class App : Application
                 });
             }
 
+            if (!settings.WasRead) RecoverSettings(settings);
+            RecoverLists(_composition.Dictionary, _composition.Transcripts, settings.WasRead);
+
             // The pill only shows while dictating, so a read-aloud failure also lands on the
             // tray tooltip, where it stays until the next one. Raised off the UI thread.
             if (_composition.ReadAloud is { } readAloud && TrayIcon.GetIcons(this) is [var tray, ..])
@@ -161,6 +164,60 @@ public partial class App : Application
         tray.Menu?.Items.Insert(1, new NativeMenuItemSeparator());
     }
 
+    /// <summary>
+    /// Reads a settings file that was held at launch as soon as it is free, and says so on the tray.
+    /// On the UI thread, where the pages save: no change built on the defaults can slip in between.
+    /// </summary>
+    private void RecoverSettings(AppSettings settings)
+    {
+        var tray = TrayIcon.GetIcons(this)?.FirstOrDefault();
+        if (tray is not null) tray.ToolTipText = "Vox-Scribe — your settings could not be read, the defaults are in use";
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            settings.Recover();
+            if (!settings.WasRead) return;
+            timer.Stop();
+        };
+        settings.ReadFromFile += Back;
+        timer.Start();
+
+        // Once: a hand edit taken in later raises the same event.
+        void Back(object? sender, EventArgs e)
+        {
+            settings.ReadFromFile -= Back;
+            Dispatcher.UIThread.Post(() =>
+            {
+                // The speech engine is chosen at launch.
+                if (tray is not null) tray.ToolTipText = "Vox-Scribe — your settings are back, restart to use all of them";
+            });
+        }
+    }
+
+    /// <summary>The same for the dictionary and the history, which come back without a restart.</summary>
+    private void RecoverLists(DictionaryFile dictionary, TranscriptStore transcripts, bool say)
+    {
+        if (dictionary.WasRead && transcripts.WasRead) return;
+
+        // Settings that could not be read are the worse news, and have the tooltip already.
+        var tray = say ? TrayIcon.GetIcons(this)?.FirstOrDefault() : null;
+        var usual = tray?.ToolTipText;
+        const string held = "Vox-Scribe — your dictionary or history could not be read yet, another program holds it";
+        if (tray is not null) tray.ToolTipText = held;
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            dictionary.Recover();
+            transcripts.Recover();
+            if (!dictionary.WasRead || !transcripts.WasRead) return;
+            timer.Stop();
+            if (tray?.ToolTipText == held) tray.ToolTipText = usual;
+        };
+        timer.Start();
+    }
+
     private void OnTraySettings(object? sender, EventArgs e)
     {
         ShowMain();
@@ -182,7 +239,7 @@ public partial class App : Application
             return;
         }
 
-        settings.Update(settings.Data with { MascotHidden = !settings.Data.MascotHidden });
+        SaveFromTray(settings, settings.Data with { MascotHidden = !settings.Data.MascotHidden });
     }
 
     /// <summary>
@@ -203,7 +260,14 @@ public partial class App : Application
 
     private void OnTrayConversation(object? sender, EventArgs e)
     {
-        if (_composition?.Settings is { } settings) settings.Update(settings.Data with { Conversation = !settings.Data.Conversation });
+        if (_composition?.Settings is { } settings) SaveFromTray(settings, settings.Data with { Conversation = !settings.Data.Conversation });
+    }
+
+    /// <summary>Without an engine there is no pill to say that a save was refused: the tooltip does.</summary>
+    private void SaveFromTray(AppSettings settings, SettingsData data)
+    {
+        if (Composition.SaveSetting(settings, _composition?.Engine, data) || _composition?.Engine is not null) return;
+        if (TrayIcon.GetIcons(this) is [var tray, ..]) tray.ToolTipText = $"Vox-Scribe — setting not saved: {settings.Refusal}";
     }
 
     private void OnTrayAlert(object? sender, EventArgs e) => _ = _composition?.ReadAloud?.AlertAsync();

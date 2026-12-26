@@ -7,6 +7,24 @@ namespace VoxScribe.Abstractions;
 /// </summary>
 public static class AtomicFile
 {
+    /// <summary>Reads a file that another program can hold for a moment, with the patience of <see cref="Write"/>.</summary>
+    /// <param name="path">The file to read.</param>
+    /// <param name="wait">Waits between two tries, in milliseconds; null sleeps.</param>
+    public static string Read(string path, Action<int>? wait = null)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 10)
+            {
+                (wait ?? Thread.Sleep)(10);
+            }
+        }
+    }
+
     /// <summary>
     /// Replaces <paramref name="path"/> through a temp file beside it. A reader must never see
     /// half a file, and a crash mid-write must never leave one. A reader that opened the target

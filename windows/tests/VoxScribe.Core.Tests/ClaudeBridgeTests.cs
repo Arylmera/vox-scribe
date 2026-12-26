@@ -22,9 +22,9 @@ public sealed class ClaudeBridgeTests : IDisposable
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
     }
 
-    private ClaudeBridge Build(TimeSpan? ackTimeout = null)
+    private ClaudeBridge Build(TimeSpan? ackTimeout = null, TimeProvider? time = null)
     {
-        var bridge = new ClaudeBridge(_dir, _clock, ackTimeout ?? TimeSpan.FromSeconds(2));
+        var bridge = new ClaudeBridge(_dir, _clock, ackTimeout ?? TimeSpan.FromSeconds(2), time);
         Directory.CreateDirectory(Path.Combine(_dir, "outbox"));
         return bridge;
     }
@@ -68,6 +68,19 @@ public sealed class ClaudeBridgeTests : IDisposable
     {
         using var bridge = Build();
         Arm(Session, TimeSpan.FromSeconds(6.1));
+        bridge.LiveTarget().ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("""[1]""")]
+    [InlineData("""{"session_id":1,"beat":1}""")]
+    [InlineData("""{"session_id":"abc","beat":"now"}""")]
+    [InlineData("""{"session_id":"abc\ud83d","beat":1}""")]
+    public void A_target_of_another_shape_is_no_target(string json)
+    {
+        using var bridge = Build();
+        File.WriteAllText(Path.Combine(_dir, "target.json"), json);
+
         bridge.LiveTarget().ShouldBeNull();
     }
 
@@ -150,14 +163,18 @@ public sealed class ClaudeBridgeTests : IDisposable
     [Fact]
     public async Task An_acknowledged_dictation_is_delivered_and_cleaned_up()
     {
-        using var bridge = Build();
+        var time = new ManualTime();
+        using var bridge = Build(time: time);
         Arm(Session, TimeSpan.Zero);
         var module = AcknowledgeAsync(Session);
 
-        var result = await bridge.TryDeliverAsync("lance les tests", CancellationToken.None);
-
-        result.ShouldBe(ClaudeDelivery.Delivered);
+        // The module answers before the bridge's clock moves: a slow disk is not a silent module.
+        var delivery = bridge.TryDeliverAsync("lance les tests", CancellationToken.None);
         (await module).ShouldBe("lance les tests");
+        for (var i = 0; i < 3000 && !time.IsAwaited && !delivery.IsCompleted; i++) await Task.Delay(1);
+        time.Advance(TimeSpan.FromMilliseconds(50));
+
+        (await delivery.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(ClaudeDelivery.Delivered);
         Directory.GetFiles(Path.Combine(_dir, "outbox")).ShouldBeEmpty("outbox and ack are removed once delivered");
     }
 

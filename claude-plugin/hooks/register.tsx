@@ -36,7 +36,8 @@ const lastHandled = atom({ plugin: 'voxscribe', key: 'lastHandled' } as const, n
 
 // Not drawn, so module variables: a reload starting them over costs one early beat at most.
 let dir: string | null = null
-let sid: string | null = null
+let sid: string | null = null // the session at the last poll: what a /clear left behind
+let left: string | null = null // the session a /clear ended while it was recording: the app still names it until idle
 let lastBeat = 0
 let errors = 0
 let ticks = 0
@@ -56,8 +57,9 @@ function alive(s: any, t: number): boolean {
   return !!s && typeof s.beat === 'number' && typeof s.state === 'string' && t - s.beat <= STALE_MS
 }
 
+/** Asked each time: a /clear changes the id and starts no session. */
 async function me($: EngineInterface): Promise<string> {
-  return (sid ??= await $.session.id())
+  return $.session.id()
 }
 
 async function readJson($: EngineInterface, path: string): Promise<any | null> {
@@ -127,7 +129,7 @@ async function readAloud($: EngineInterface, command: 'parle' | 'say') {
  * app decides whether it is read (ReadAloud.AcceptTurn), so a stale band costs one ignored file.
  */
 async function handTurn($: EngineInterface, answer: string) {
-  const session = await $.session.id() // not `me`: a /clear changes it
+  const session = await me($)
   const d = await base($)
   await $.fs.write(
     `${d.replace(/claude$/, 'speak')}/request.json`,
@@ -182,8 +184,17 @@ async function poll($: EngineInterface, t: number) {
   const d = await base($)
   const session = await me($)
   const seen = presses
-  const target = await readJson($, `${d}/target.json`)
+  let target = await readJson($, `${d}/target.json`)
   const was = await read($, band)
+  // After a /clear the target follows the conversation that takes the old one's place. Not armed, it is a dead one's.
+  if (sid && sid !== session) {
+    left ??= sid // the first one, after two in a row
+    if (was.armed && target?.session_id === sid) {
+      await writeTarget($, session)
+      target = { session_id: session }
+    }
+  }
+  sid = session
   // Another session took the target, unless a click here raced the read.
   const taken = target?.session_id !== session
   const armedNow = (cur: VoxBand) => cur.armed && !(taken && presses === seen)
@@ -192,7 +203,8 @@ async function poll($: EngineInterface, t: number) {
 
   const s = await readJson($, `${d}/status.json`)
   const up = alive(s, t)
-  const mine = up && s.session_id === session
+  if (up && !s.session_id) left = null
+  const mine = up && !!s.session_id && (s.session_id === session || s.session_id === left)
   const accent = up && /^#[0-9A-Fa-f]{6}$/.test(s.accent_dark) ? s.accent_dark : was.accent
   const kind: VoxBand['kind'] = !up
     ? 'offline'
@@ -253,33 +265,10 @@ function wave(t: number) {
   return s
 }
 
-type Node = { props?: { key?: unknown }; children?: unknown[] }
-
-/** The tree with `row` added at the foot of the Box keyed `cg-beside` (Cogitator's side column); null when none is. */
-function intoSlot(tree: unknown, row: unknown): unknown {
-  if (!tree || typeof tree !== 'object') return null
-  if (Array.isArray(tree)) {
-    for (let i = 0; i < tree.length; i++) {
-      const hit = intoSlot(tree[i], row)
-      if (hit) return tree.map((c, j) => (j === i ? hit : c))
-    }
-    return null
-  }
-  const node = tree as Node
-  const kids = node.children ?? []
-  if (node.props?.key === 'cg-beside') return { ...node, children: [...kids, row] }
-  for (let i = 0; i < kids.length; i++) {
-    const hit = intoSlot(kids[i], row)
-    if (hit) return { ...node, children: kids.map((c, j) => (j === i ? hit : c)) }
-  }
-  return null
-}
-
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // A timer started inside a request may end with it; the session start owns it.
     try {
-      sid = await $.session.id()
       startTimer($)
     } catch {
       // No band this session; Claude Code carries on.
@@ -476,11 +465,8 @@ export const register: Register = on => {
     }
     const rest = await next(e)
     if (!ours) return rest
-    // Cogitator's band keeps a column beside its own (keyed `cg-beside`): Vox goes at its foot, under the gauges, so
-    // the band stays two rows high. Should Cogitator draw above Vox instead, Vox is already in that column.
-    const slotted = intoSlot(rest, ours)
-    if (slotted) return slotted as JSX.Element
-    // Elsewhere the other plugins' bands go first: Vox sits below them, one blank line apart.
+    // Claude Code draws one row for each plugin and stacks them (since 2.1.328), so `rest` is its own node and Vox
+    // cannot enter Cogitator's row. An older one hands the other bands here: Vox sits below, one blank line apart.
     return (
       <Box key="vox-col" flexDirection="column" gap={1}>
         {rest}

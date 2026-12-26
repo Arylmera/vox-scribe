@@ -43,6 +43,24 @@ public sealed record TranscriptRecord
     /// older line, which read exactly the same before this existed.
     /// </summary>
     public bool? Edited { get; init; }
+
+    /// <summary>The line the history keeps for a finished dictation.</summary>
+    public static TranscriptRecord From(DictationResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return new TranscriptRecord
+        {
+            At = result.At,
+            AudioSeconds = result.AudioDuration.TotalSeconds,
+            ProcessingSeconds = result.ProcessingTime.TotalSeconds,
+            Text = result.Text,
+            Corrections = result.Corrections.Count > 0 ? result.Corrections : null,
+            RawText = result.RawText,
+            CleanupSeconds = result.CleanupTime?.TotalSeconds,
+            CleanupFailed = result.CleanupFailed,
+            Edited = result.Edited ? true : null,
+        };
+    }
 }
 
 /// <summary>
@@ -67,11 +85,46 @@ public sealed class TranscriptStore
     // Replaced, never mutated: the engine adds from a worker thread while a view enumerates.
     private volatile TranscriptRecord[] _records = [];
 
-    /// <summary>Opens (and creates if needed) the history at <paramref name="path"/>.</summary>
+    /// <summary>Opens the history at <paramref name="path"/>, empty for now when another program holds it.</summary>
     public TranscriptStore(string path)
     {
         _path = path;
-        Reload();
+        try
+        {
+            Reload();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Read later by Recover, or by the first change: nothing is written before that.
+        }
+    }
+
+    /// <summary>False while the file is there and has never been read. What is dictated meanwhile waits in memory.</summary>
+    public bool WasRead { get; private set; }
+
+    /// <summary>Tries once more to read a file that was held at launch. Does nothing once it was read.</summary>
+    public void Recover()
+    {
+        lock (_writing)
+        {
+            if (WasRead || !TryLoad()) return;
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>One try, under <see cref="_writing"/>.</summary>
+    private bool TryLoad()
+    {
+        try
+        {
+            Load(File.ReadAllText);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The default location.</summary>
@@ -86,11 +139,18 @@ public sealed class TranscriptStore
     /// <summary>Re-reads the file.</summary>
     public void Reload()
     {
+        lock (_writing) Load(path => AtomicFile.Read(path));
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Load(Func<string, string> read)
+    {
         var records = new List<TranscriptRecord>();
 
         if (File.Exists(_path))
         {
-            foreach (var line in File.ReadLines(_path))
+            using var lines = new StringReader(read(_path));
+            while (lines.ReadLine() is { } line)
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
 
@@ -109,19 +169,29 @@ public sealed class TranscriptStore
         }
 
         records.Reverse();   // newest first, which is how the list reads
-        lock (_writing) _records = [.. records];
-        Changed?.Invoke(this, EventArgs.Empty);
+
+        // Dictated while the file was held: it goes after what the file has.
+        var waiting = WasRead ? [] : _records;
+        if (waiting.Length > 0) File.AppendAllText(_path, Lines(waiting));
+
+        _records = [.. waiting, .. records];
+        WasRead = true;
     }
+
+    /// <summary>Oldest first, as on disk, so a plain append stays correct next time.</summary>
+    private static string Lines(TranscriptRecord[] records) => string.Concat(records
+        .AsEnumerable()
+        .Reverse()
+        .Select(r => JsonSerializer.Serialize(r, TranscriptJsonContext.Default.TranscriptRecord) + Environment.NewLine));
 
     /// <summary>Appends a record.</summary>
     public void Add(TranscriptRecord record)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
 
-        var line = JsonSerializer.Serialize(record, TranscriptJsonContext.Default.TranscriptRecord);
         lock (_writing)
         {
-            File.AppendAllText(_path, line + Environment.NewLine);
+            if (WasRead || TryLoad()) File.AppendAllText(_path, Lines([record]));
             _records = [record, .. _records];
         }
 
@@ -153,16 +223,15 @@ public sealed class TranscriptStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
 
-        // Oldest first on disk, so a plain append stays correct next time.
+        // Held at launch: shown even if the save that follows is refused.
+        if (!WasRead) Reload();
+
         lock (_writing)
         {
-            _records = change(_records);
-            var lines = _records
-                .AsEnumerable()
-                .Reverse()
-                .Select(r => JsonSerializer.Serialize(r, TranscriptJsonContext.Default.TranscriptRecord) + Environment.NewLine);
-
-            AtomicFile.Write(_path, string.Concat(lines));
+            // The file first: when it is refused, the list still shows what is saved.
+            var changed = change(_records);
+            AtomicFile.Write(_path, Lines(changed));
+            _records = changed;
         }
 
         Changed?.Invoke(this, EventArgs.Empty);

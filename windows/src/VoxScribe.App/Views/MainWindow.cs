@@ -88,6 +88,7 @@ public sealed class MainWindow : Window
         _onThemeChanged = (_, _) => Dispatcher.UIThread.Post(Rebuild);
         Themes.Changed += _onThemeChanged;
         GlassPreference.Changed += _onThemeChanged;
+        if (composition is not null) composition.Settings.ReadFromFile += _onThemeChanged;
         Rebuild();
 
         Opacity = Tokens.Motion.FadeInFrom;
@@ -128,7 +129,7 @@ public sealed class MainWindow : Window
             AppPage.Dictionary => DictionaryPage(),
             AppPage.Settings => _composition is null
                 ? Panels.EmptyState("SETTINGS", "Nothing to configure without an engine.")
-                : new SettingsPage(_composition.Settings, _composition.Engine, _settingsTab),
+                : new SettingsPage(_composition.Settings, _composition.Engine, _settingsTab, _composition.OrcaTarget),
             _ => new HomePage(_composition?.Transcripts, _composition?.Settings, ShowPage, RetypeAsync),
         };
     }
@@ -203,7 +204,7 @@ public sealed class MainWindow : Window
 
     private Control HistoryPage()
     {
-        if (_composition is null) return Panels.EmptyState("NO RECORDINGS", "Hold the push-to-talk key and speak.");
+        if (_composition is null) return Panels.EmptyState("NO RECORDINGS", "Use your shortcut anywhere and speak.");
 
         // Cached: the frame is the view's parent and must not be rebuilt on every visit.
         _history ??= new TranscriptionsView(_composition.Transcripts, _composition.FailedDictations,
@@ -247,6 +248,7 @@ public sealed class MainWindow : Window
     {
         Themes.Changed -= _onThemeChanged;
         GlassPreference.Changed -= _onThemeChanged;
+        if (_composition is not null) _composition.Settings.ReadFromFile -= _onThemeChanged;
         base.OnClosed(e);
     }
 }

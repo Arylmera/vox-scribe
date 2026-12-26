@@ -228,6 +228,14 @@ public sealed class ReadAloudSettingsTests
 /// <summary>Which reply /parle and /say read: the last assistant text line of the transcript.</summary>
 public class LastReplyTests
 {
+    [Fact]
+    public void A_line_cut_in_the_middle_of_an_emoji_is_skipped()
+    {
+        const string cut = """{"type":"assistant","message":{"content":[{"type":"text","text":"cut \ud83d"}]}}""";
+        ReadAloud.LastReply([cut, Assistant("Clean.")]).ShouldBe("Clean.");
+        ReadAloud.LastReply([Assistant("Clean."), cut]).ShouldBe("Clean.");
+    }
+
     private static string Assistant(string text, string extra = "") =>
         $$$"""{"type":"assistant"{{{extra}}},"message":{"role":"assistant","content":[{"type":"text","text":"{{{text}}}"}]}}""";
 

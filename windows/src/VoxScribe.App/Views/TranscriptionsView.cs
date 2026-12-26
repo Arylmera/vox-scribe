@@ -38,6 +38,7 @@ public sealed class TranscriptionsView : UserControl
     private readonly TextBlock _failedCount;
     private readonly Button _retry;
     private readonly Silkscreen _count;
+    private readonly TextBlock _problem = Panels.Problem();
     private bool _retrying;
 
     /// <summary>The search box's text, so a theme rebuild can carry it over.</summary>
@@ -73,8 +74,11 @@ public sealed class TranscriptionsView : UserControl
 
         var clear = Confirming("DELETE ALL", "CLICK AGAIN TO DELETE ALL", () =>
         {
-            _failed?.Clear();
-            _store.Clear();
+            Panels.TrySave(_problem, () =>
+            {
+                _store.Clear();
+                _failed?.Clear();
+            });
             Refresh();
         });
 
@@ -85,8 +89,9 @@ public sealed class TranscriptionsView : UserControl
         var discard = Confirming("DISCARD", "CLICK AGAIN TO DISCARD", () => _failed?.Clear());
         _failedRow = Panels.SearchRow(_failedCount, Panels.Row(Tokens.Space.Tight, _retry, discard));
 
+        _problem.Margin = new Thickness(Tokens.Space.Base);
         Content = Panels.ListShell(
-            new StackPanel { Children = { Panels.SearchRow(_search), _failedRow } },
+            new StackPanel { Children = { Panels.SearchRow(_search), _failedRow, _problem } },
             Panels.Footer(_count, import is null ? clear : Panels.Row(Tokens.Space.Tight, ImportButton(import), clear)),
             new Panel { Children = { _list, _empty } });
 
@@ -132,7 +137,7 @@ public sealed class TranscriptionsView : UserControl
         _count.Text = $"{total} RECORDING{(total == 1 ? "" : "S")}";
         _empty.Content = records.Count > 0 ? null : Panels.EmptyState(
             total == 0 ? "NO RECORDINGS" : "NO MATCHES",
-            total == 0 ? "Hold the push-to-talk key and speak." : "Try a different search.");
+            total == 0 ? "Use your shortcut anywhere and speak." : "Try a different search.");
 
         var waiting = _failed?.Count ?? 0;
         _failedRow.IsVisible = waiting > 0;
@@ -253,6 +258,10 @@ public sealed class TranscriptionsView : UserControl
     {
         if (_failed is null || _retrying) return;
 
+        // The audio goes once its text is saved, and a history still held by another program saves nothing.
+        _store.Recover();
+        if (!Panels.TrySave(_problem, () => { if (!_store.WasRead) throw new IOException("the history is held by another program"); })) return;
+
         _retrying = true;
         Refresh();
         try
@@ -271,16 +280,7 @@ public sealed class TranscriptionsView : UserControl
         var copy = Panels.DeckButton("COPY");
         copy.Click += async (_, _) =>
         {
-            try
-            {
-                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-                if (clipboard is not null) await clipboard.SetTextAsync(record.Text).ConfigureAwait(true);
-            }
-            catch (Exception)
-            {
-                // Copying is a convenience; clipboard contention from another app must
-                // never take the app down over an async void handler.
-            }
+            await Panels.CopyAsync(TopLevel.GetTopLevel(this)?.Clipboard, record.Text);
 
             copy.Content = "COPIED";
             await Task.Delay(Tokens.Motion.CopyHold).ConfigureAwait(true);
@@ -288,7 +288,7 @@ public sealed class TranscriptionsView : UserControl
         };
 
         var delete = Panels.DeckButton("DELETE");
-        delete.Click += (_, _) => _store.Remove(record.Id);
+        delete.Click += (_, _) => Panels.TrySave(_problem, () => _store.Remove(record.Id));
         var actions = Panels.Row(Tokens.Space.Tight, copy, delete);
 
         // A screen reader otherwise says "COPY, DELETE, COPY, DELETE" with no way to tell rows apart.

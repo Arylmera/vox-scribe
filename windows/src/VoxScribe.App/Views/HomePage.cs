@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
 using VoxScribe.Core;
+using VoxScribe.Speech;
 
 namespace VoxScribe.App.Views;
 
@@ -145,11 +146,11 @@ internal sealed class HomePage : UserControl
 
     private string StatusLine(SettingsData data)
     {
-        var model = data.SttEndpoint is { Length: > 0 }
+        var model = data.ResolvedSttEndpoint is not null
             ? $"Remote · {data.SttModel}"
-            : _settings is null || Composition.IsModelInstalled ? "Parakeet · local" : "No speech model — see Settings";
-        var cleanup = data.CleanupEndpoint is { Length: > 0 } ? $"Cleanup via {data.CleanupModel}" : "Cleanup off";
-        return Shell.Caps($"Ready · {model} · {cleanup} · Hold {Panels.Chord(data.ResolvedPushToTalkKeys)} to dictate");
+            : _settings is null || ParakeetTranscriber.Locate(data.ModelDirectory) is not null ? "Parakeet · local" : "No speech model — see Settings";
+        var cleanup = data.ResolvedCleanupEndpoint is not null ? $"Cleanup via {data.CleanupModel}" : "Cleanup off";
+        return Shell.Caps($"Ready · {model} · {cleanup} · {Panels.DictateGesture(data)} to dictate");
     }
 
     private static Control BuildStats(HomeStatsResult stats)
@@ -284,7 +285,7 @@ internal sealed class HomePage : UserControl
         var recent = records.Take(RecentCount).ToList();
         if (recent.Count == 0)
         {
-            list.Children.Add(Panels.EmptyState("NO DICTATIONS YET", "Hold your shortcut anywhere and speak."));
+            list.Children.Add(Panels.EmptyState("NO DICTATIONS YET", "Use your shortcut anywhere and speak."));
         }
 
         for (var i = 0; i < recent.Count; i++) list.Children.Add(BuildRow(recent[i], i));
@@ -329,21 +330,7 @@ internal sealed class HomePage : UserControl
         };
 
         var copy = Panels.IconButton(Shell.CopyIcon, "Copy");
-        copy.Click += async (_, _) =>
-        {
-            try
-            {
-                if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
-                {
-                    await clipboard.SetTextAsync(record.Text).ConfigureAwait(true);
-                }
-            }
-            catch (Exception)
-            {
-                // Copying is a convenience; clipboard contention from another app must
-                // never take the app down over an async void handler.
-            }
-        };
+        copy.Click += async (_, _) => await Panels.CopyAsync(TopLevel.GetTopLevel(this)?.Clipboard, record.Text);
         var again = Panels.IconButton(Shell.RetypeIcon, "Type again");
         again.Click += async (_, _) =>
         {
@@ -426,14 +413,7 @@ internal sealed class HomePage : UserControl
             Margin = new Thickness(0, Tokens.Space.Base, 0, 0),
         };
 
-        (string Label, int[]? Keys)[] chords =
-        [
-            ("Raw", data.ResolvedPushToTalkKeys),
-            ("Cleanup", data.CleanupPushToTalkKeys),
-            ("Undo", data.UndoKeys),
-            ("Command", data.CommandKeys),
-        ];
-        foreach (var (label, keys) in chords)
+        foreach (var slot in Enum.GetValues<ShortcutSlot>())
         {
             footer.Children.Add(new TextBlock
             {
@@ -441,8 +421,8 @@ internal sealed class HomePage : UserControl
                 FontSize = Tokens.Fonts.Label,
                 Inlines = new InlineCollection
                 {
-                    new Run(Shell.Caps(label) + " ") { Foreground = Tokens.Brushes.InkSecondary },
-                    new Run(Shell.Caps(Panels.Chord(keys))) { Foreground = Tokens.Brushes.Ink, FontWeight = FontWeight.Medium },
+                    new Run(Shell.Caps(slot.ToString()) + " ") { Foreground = Tokens.Brushes.InkSecondary },
+                    new Run(Shell.Caps(Panels.Chord(data.Chord(slot)))) { Foreground = Tokens.Brushes.Ink, FontWeight = FontWeight.Medium },
                 },
             });
         }

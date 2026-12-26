@@ -108,7 +108,7 @@ internal sealed class MonoPill : PillFace
         _state.Text = state.Phase switch
         {
             PillPhase.Recording => "REC",
-            PillPhase.Working => state.Mode == "CLEAN" ? "CLEAN" : state.Mode,
+            PillPhase.Working => ModeTag(state.Mode),
             PillPhase.Notice => "NOTE",
             _ => "DONE",
         };
@@ -117,7 +117,7 @@ internal sealed class MonoPill : PillFace
             ? Seconds(state.Elapsed) + CleanupTail(state)
             : string.Create(CultureInfo.InvariantCulture, $"{(int)state.Elapsed.TotalMinutes:00}:{state.Elapsed.Seconds:00}");
         _meter.Show(recording ? state.Level : 0, working);
-        _badge.Text = $"[{state.Mode}]";
+        _badge.Text = $"[{ModeTag(state.Mode)}]";
         _badge.Foreground = working ? _muted : _ink;
 
         var showPreview = HasPreview(state);

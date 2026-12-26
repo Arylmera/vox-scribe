@@ -131,12 +131,21 @@ static Composition Seed(string dir)
           "CleanupPushToTalkKeys": [160, 161],
           "UndoKeys": [163, 8],
           "CommandKeys": [163, 165],
+          "EditKeys": [163, 113],
+          "OrcaKeys": [163, 114],
           "CleanupEndpoint": "http://localhost:4000/v1"
         }
         """);
 
+    // Empty files under the right names: the pages only look whether a model is there, so the
+    // pictures say the same on a PC without one.
+    var model = Directory.CreateDirectory(Path.Combine(dir, "model")).FullName;
+    foreach (var file in VoxScribe.Speech.ParakeetTranscriber.RequiredFiles) File.WriteAllBytes(Path.Combine(model, file), []);
+    var settings = new AppSettings(Path.Combine(dir, "settings.json"));
+    settings.Update(settings.Data with { ModelDirectory = model });
+
     return new Composition(
-        new AppSettings(Path.Combine(dir, "settings.json")),
+        settings,
         new DictionaryFile(Path.Combine(dir, "dictionary.txt")),
         transcripts,
         engine: null,

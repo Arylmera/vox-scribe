@@ -20,7 +20,7 @@ internal static class SpeechSection
             Children =
             {
                 Panels.Labelled("MICROPHONE", Microphone(settings, save)),
-                Panels.Labelled("MODEL", Model()),
+                Panels.Labelled("MODEL", Model(settings.Data.ModelDirectory)),
                 Panels.Labelled("REMOTE SERVER", Remote(settings, save)),
             },
         });
@@ -66,9 +66,9 @@ internal static class SpeechSection
         };
     }
 
-    private static StackPanel Model()
+    private static StackPanel Model(string? chosen)
     {
-        var located = ParakeetTranscriber.Locate();
+        var located = ParakeetTranscriber.Locate(chosen);
         var found = located is not null;
 
         var status = new StackPanel
@@ -99,6 +99,16 @@ internal static class SpeechSection
         if (found)
         {
             return new StackPanel { Spacing = Tokens.Space.Snug, Children = { status, Panels.Note($"Loaded from {located}") } };
+        }
+
+        // No download here: it goes to the default folder, which the chosen one overrides.
+        if (chosen is not null)
+        {
+            return new StackPanel
+            {
+                Spacing = Tokens.Space.Snug,
+                Children = { status, Panels.Note($"No complete model in {chosen}, the folder set in settings.json.") },
+            };
         }
 
         return new StackPanel
@@ -174,7 +184,7 @@ internal static class SpeechSection
 
     private static StackPanel Remote(AppSettings settings, Action<SettingsData> save)
     {
-        var endpoint = Panels.Field("http://192.168.1.100:4000/v1  (empty = transcribe locally)",
+        var endpoint = Panels.AddressField("http://192.168.1.100:4000/v1  (empty = transcribe locally)",
             settings.Data.SttEndpoint,
             v => save(settings.Data with { SttEndpoint = v }));
         var model = Panels.Field("Model name the gateway routes on",
@@ -196,7 +206,7 @@ internal static class SpeechSection
                 Panels.Labelled("MODEL", model),
                 Panels.Labelled("API KEY", apiKey),
                 ConnectionTester.Build(() => (
-                    settings.Data.SttEndpoint, settings.Data.SttModel, settings.Data.SttApiKey)),
+                    settings.Data.SttEndpoint, settings.Data.SttModel, settings.Data.SttApiKey), "transcription is local"),
                 Panels.Note("Takes effect the next time Vox-Scribe starts."),
             },
         };

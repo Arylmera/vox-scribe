@@ -19,13 +19,13 @@ const PROPS = {
 /** The engine hands $.fs a Windows path; the test keys its files with forward slashes. */
 const slash = (path: string) => path.replace(/\\/g, '/')
 
-function world(on: On, files: Map<string, string>, cogitator = false) {
+function world(on: On, files: Map<string, string>, cogitator = false, session = () => SESSION) {
   mock.env(on, { LOCALAPPDATA: LOCAL, USERPROFILE: 'C:/Users/test' })
-  on('session.id', () => ({ value: SESSION }))
+  on('session.id', () => ({ value: session() }))
   on('session.root', () => ({ value: 'C:\\work\\repo' }))
   on('session.cwd', () => ({ value: 'C:\\work\\repo\\sub' }))
   on('fs.exists', ($, e) => ({ value: files.has(slash(e.path)) }))
-  // Beneath ours: Claude Code's own band, an empty box; or Cogitator's, its column beside a side column for the others.
+  // Another plugin's row: an empty box; or Cogitator's, its column beside a side column.
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     if (!cogitator) return Box({ key: 'engine' })
@@ -167,6 +167,72 @@ test('cibler arms this session until another one takes the target; parler asks f
   await ui.press({ key: 'vox-talk' })
   expect(JSON.parse(files.get(`${DIR}/mic.json`) ?? '{}')).toMatchObject({ session_id: SESSION, action: 'start' })
   expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}').session_id).toBe(SESSION)
+})
+
+test('after a /clear the armed target, the mic and the reading follow the new session', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })],
+    ['C:/Users/test/.claude/projects/C--work-repo/session-new.jsonl', '{}'],
+  ])
+  const clock = world(on, files, false, () => id)
+  const ui = await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  await ui.press({ key: 'vox-arm' })
+
+  id = 'session-new'
+  await clock.advance(600)
+  expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}').session_id).toBe('session-new')
+  expect((await ui.find({ key: 'vox-pill' }))?.text).toContain('Vox · cible')
+
+  await ui.press({ key: 'vox-talk' })
+  expect(JSON.parse(files.get(`${DIR}/mic.json`) ?? '{}')).toMatchObject({ session_id: 'session-new', action: 'start' })
+  await ui.press({ key: 'vox-fr' })
+  expect(JSON.parse(files.get(REQUEST) ?? '{}')).toMatchObject({ command: 'parle', session_id: 'session-new' })
+})
+
+test('a /clear while recording keeps the buttons that stop it', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'listening', session_id: SESSION, since: T0, beat: T0 })],
+    [`${DIR}/target.json`, JSON.stringify({ session_id: SESSION, beat: T0 })],
+  ])
+  const clock = world(on, files, false, () => id)
+  const ui = await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  expect(await ui.find({ key: 'vox-cancel' })).toBeTruthy()
+  for (id of ['session-new', 'session-newer']) {
+    await clock.advance(600)
+    expect(await ui.find({ key: 'vox-cancel' })).toBeTruthy()
+  }
+})
+
+test('a /clear of a session that is not armed arms nothing', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })],
+    [`${DIR}/target.json`, JSON.stringify({ session_id: SESSION, beat: 1 })],
+  ])
+  const clock = world(on, files, false, () => id)
+  await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  id = 'session-new'
+  await clock.advance(600)
+  expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}')).toEqual({ session_id: SESSION, beat: 1 })
+})
+
+test('a /clear does not take the target from another session', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })],
+    [`${DIR}/target.json`, JSON.stringify({ session_id: 'session-b', beat: T0 })],
+  ])
+  const clock = world(on, files, false, () => id)
+  await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  id = 'session-new'
+  await clock.advance(600)
+  expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}').session_id).toBe('session-b')
 })
 
 test('desktop draws the Instrument band borderless: a coloured dot and word, plain buttons, the target lit', async ($, on) => {
@@ -375,17 +441,19 @@ for (const surface of SURFACES) {
 }
 
 for (const surface of SURFACES) {
-  test(`${surface}: under Cogitator the Vox row sits at the foot of its side column, under the gauges`, async ($, on) => {
+  test(`${surface}: beside Cogitator Vox draws a row of its own and leaves Cogitator's alone`, async ($, on) => {
     const files = new Map([[`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })]])
     const clock = world(on, files, true)
     const ui = await $.ui.mount({ plugin: 'voxscribe', surface, component: 'AbovePrompt', props: PROPS })
     await clock.advance(600)
-    type N = { props?: { key?: string }; children?: unknown[] }
-    const tree = (await ui.drawn()) as N
-    // No column of Vox's own around the band: Cogitator's row is the root, Vox inside its side column, last.
-    expect(tree.props?.key).toBe('cogitator')
-    const beside = (tree.children as N[]).find(c => c?.props?.key === 'cg-beside')
-    expect((beside?.children as N[]).map(c => c?.props?.key)).toEqual(['gauges', 'vox-band'])
+    type N = { props?: { key?: string }; children?: unknown[]; part?: { plugin: string } }
+    const keys = (n: N): unknown[] => [n?.props?.key, ...(n?.children ?? []).flatMap(c => keys(c as N))].filter(Boolean)
+    // Claude Code asks each plugin for its row and stacks them: one each, and neither inside the other.
+    const rows = ((await ui.drawn()) as N).children as N[]
+    expect(rows.map(r => r.part?.plugin).sort()).toEqual(['test', 'voxscribe'])
+    const vox = rows.find(r => r.part?.plugin === 'voxscribe')
+    expect(keys(vox as N).filter(k => k === 'vox-band' || k === 'cogitator')).toEqual(['vox-band'])
+    expect(keys(rows.find(r => r.part?.plugin === 'test') as N)).toEqual(['cogitator', 'cogitator-row', 'cg-beside', 'gauges'])
     expect(await ui.find({ key: 'vox-arm' })).toBeTruthy()
   })
 }

@@ -229,6 +229,14 @@ breaks the app starts perfectly and then does nothing at all when the key is pre
 it lands in `net10.0-windows/win-x64/` while the copy reads the RID-less path — invisible for
 as long as a stale DLL sits there, and a hard failure in a clean tree.
 
+**A file the app could not read is never written from defaults.** `AppSettings.WasRead` is false
+while `settings.json` is held by another program: nothing is saved until it can be read
+(`RecoverSettings` in `App`), and then the file wins over anything changed on the defaults. `Update`
+also takes in a hand edit made since the last save: only a value the app changed too is the app's. A save that is refused later never ends the app: from an event handler
+call `TryUpdate` (or `Composition.SaveSetting`, which tells the pill), never `Update`. The dictionary and the history follow the same rule: empty until they
+can be read (`RecoverLists`), a change is refused meanwhile, and a dictation waits in memory. `DictionaryFile` works on lines, not entries, and reads the file
+again before each change, because the Dictionary page invites you to edit it by hand.
+
 **Keep `VoxScribe.Platform.Windows` logic-free.** Anything living there is code CI cannot
 exercise. Retries, debouncing and device-change handling belong in the platform-neutral
 projects behind an interface — those target plain `net10.0`, so `CA1416` turns any accidental

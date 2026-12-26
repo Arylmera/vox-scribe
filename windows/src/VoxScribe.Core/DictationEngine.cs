@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using VoxScribe.Abstractions;
 using VoxScribe.Dictionary;
 
@@ -90,6 +89,7 @@ public sealed class DictationEngine : IAsyncDisposable
 
     /// <summary>Set once auto-stop has fired this utterance, so it ends the dictation once.</summary>
     private volatile bool _autoStopped;
+    private volatile bool _captureFailed;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -162,10 +162,14 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </remarks>
     public string Notice { get; private set; } = string.Empty;
 
+    /// <summary>How many notices were published: two in a row can say the same words.</summary>
+    public int NoticeCount { get; private set; }
+
     /// <summary>Publishes <paramref name="notice"/> to whoever is watching the engine.</summary>
     public void ReportNotice(string notice)
     {
         Notice = notice;
+        NoticeCount++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -306,6 +310,9 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </summary>
     private Task _loading = Task.CompletedTask;
 
+    /// <summary>Ends when the speech model is loaded, or could not be. Never faults.</summary>
+    public Task Loading => _loading;
+
     /// <summary>Arms the hotkey and starts loading the speech model.</summary>
     /// <returns>False if the hook could not be installed.</returns>
     public bool Start()
@@ -346,6 +353,7 @@ public sealed class DictationEngine : IAsyncDisposable
     {
         if (State != DictationState.Idle) return;
         Choose(UtteranceMode.Command, clean: true);
+        _keyHeld = false;
         _ = BeginAsync();
     }
 
@@ -360,6 +368,7 @@ public sealed class DictationEngine : IAsyncDisposable
     {
         if (State != DictationState.Idle) return;
         Choose(UtteranceMode.Dictation, clean: false);
+        _keyHeld = false;
         _ = BeginAsync();
     }
 
@@ -423,17 +432,20 @@ public sealed class DictationEngine : IAsyncDisposable
     /// <summary>Takes <paramref name="text"/> back out of the target, one backspace per grapheme.</summary>
     private async Task<bool> BackspaceAsync(string text, CancellationToken cancellationToken)
     {
-        var keystrokes = new StringInfo(text).LengthInTextElements;
-        for (var i = 0; i < keystrokes; i++)
+        // Counted off one by one: when the target refuses a key half way, the next undo must not
+        // delete again what is already gone.
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        for (var i = 0; i < starts.Length; i++)
         {
             if (!await _injector.BackspaceAsync(cancellationToken).ConfigureAwait(false))
                 return false;
+            var end = i == 0 ? text.Length : starts[^i];
+            Journal.Retract(end - starts[^(i + 1)]);
 
             if ((i + 1) % BackspaceBurst == 0)
                 await Task.Delay(BackspaceGapMilliseconds, cancellationToken).ConfigureAwait(false);
         }
 
-        Journal.Retract(text.Length);
         return true;
     }
 
@@ -751,8 +763,8 @@ public sealed class DictationEngine : IAsyncDisposable
     }
 
     /// <summary>
-    /// Optional repair pass applied to the finished utterance before it is reported and
-    /// typed. Null leaves the transcript exactly as the engine produced it.
+    /// Optional repair pass, run beside the recording on each phrase with the sentence before it
+    /// (alone for a raw phrase typed as it lands), and once more on the whole text for a list. Null leaves the transcript exactly as the engine produced it.
     /// </summary>
     /// <remarks>
     /// A delegate rather than an interface: there is one implementation
@@ -783,9 +795,8 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// Reports the outcome, not the intention: pressing the cleanup shortcut with no endpoint
-    /// configured, or while typing each phrase as it is spoken, changes nothing about the text
-    /// — and a badge that promised otherwise would be lying at the one moment the user is
-    /// looking at it.
+    /// configured changes nothing about the text — and a badge that promised otherwise would be
+    /// lying at the one moment the user is looking at it.
     /// </remarks>
     public bool CleaningThisUtterance =>
         _cleanThisUtterance && Cleanup is not null;
@@ -803,11 +814,18 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </remarks>
     private void Pressed(UtteranceMode mode, bool clean)
     {
-        if (State == DictationState.Idle) Choose(mode, clean);
+        if (State == DictationState.Idle)
+        {
+            Choose(mode, clean);
+            _keyHeld = true;
+        }
 
         if (ToggleMode) Toggle();
         else _ = BeginAsync();
     }
+
+    /// <summary>Whether a shortcut started this utterance, rather than the band or the command line.</summary>
+    private volatile bool _keyHeld;
 
     private void Choose(UtteranceMode mode, bool clean)
     {
@@ -860,6 +878,7 @@ public sealed class DictationEngine : IAsyncDisposable
             _zeroSamples = 0;
             _cancelled = false;
             _autoStopped = false;
+            _captureFailed = false;
             _heard = string.Empty;
             _rolling = null;
             _phrase = null;
@@ -928,6 +947,19 @@ public sealed class DictationEngine : IAsyncDisposable
         {
             // Normal: the key was released.
         }
+#pragma warning disable CA1031 // whatever the driver throws, the user must learn that nothing is being heard
+        catch (Exception e) when (!recording.IsCancellationRequested)
+        {
+            _captureFailed = true;
+            ReportNotice(_capturedSamples == 0
+                ? $"The microphone did not open — check Settings → SPEECH ({e.Message})"
+                : $"The microphone stopped — {e.Message}");
+
+            // No release will come in toggle mode, nor from the band or --dictate: end here, or the user
+            // goes on talking to nothing.
+            if (ToggleMode || !_keyHeld) _ = EndAsync();
+        }
+#pragma warning restore CA1031
         finally
         {
             // Capture failed or ended by itself: nothing cancelled it, so nothing else will
@@ -992,32 +1024,19 @@ public sealed class DictationEngine : IAsyncDisposable
         // Never faults: every segment task swallows its own failure.
         var segments = await Task.WhenAll(pending).ConfigureAwait(false);
 
-        if (segments.Any(s => s.Lost))
-        {
-            var samples = new float[pieces.Sum(p => p.Length)];
-            var at = 0;
-            foreach (var piece in pieces)
-            {
-                piece.CopyTo(samples.AsMemory(at));
-                at += piece.Length;
-            }
-
-            Failed?.Invoke(this, new FailedDictation(releasedAt, samples));
-        }
+        if (segments.Any(s => s.Lost)) ReportLostAudio(pieces, releasedAt);
 
         var spoken = segments.Where(s => s.Text.Length > 0).ToArray();
         if (spoken.Length == 0)
         {
             // Nothing passed the speech floor: say so, or a turned-down microphone looks like a
-            // broken app. A muted one (exact zeros) has already been reported while recording.
-            if (pending.Length == 0 && _zeroSamples >= 0 && _capturedSamples >= BlockedMicrophoneSeconds * AudioChunk.SampleRate)
+            // broken app. One that is muted (exact zeros) or that failed has already been reported.
+            if (pending.Length == 0 && !_captureFailed && _zeroSamples >= 0 && _capturedSamples >= BlockedMicrophoneSeconds * AudioChunk.SampleRate)
                 ReportNotice($"Heard nothing from {_capture.DeviceName ?? "the microphone"} — is it the right one, and loud enough?");
             return;
         }
 
-        var joined = new StringBuilder();
-        foreach (var segment in spoken) joined.Append(Separator(joined.ToString())).Append(segment.Text);
-        var text = joined.ToString();
+        var text = PhraseText.Join(spoken.Select(s => s.Text));
 
         if (EditThisUtterance)
         {
@@ -1029,43 +1048,12 @@ public sealed class DictationEngine : IAsyncDisposable
         var snippet = ExpandSnippet?.Invoke(text);
         text = snippet ?? text;
 
-        // Before Completed, so the history keeps what was actually typed. Skipped in
-        // incremental mode, where the phrases are already in the target window and there is
-        // nothing left to improve.
-        string? rawText = null;
-        TimeSpan? cleanupTime = null;
-        bool? cleanupFailed = null;
+        // Before Completed, so the history keeps what was actually typed.
         if (snippet is not null) await StopCleaningAsync().ConfigureAwait(false);
-        else if (_rolling is { } rolling)
-        {
-            var beforeCleanup = text;
-            var startedAt = _clock.Now;
-
-            // Most phrases are done by now. What is left is the last one, however long the dictation.
-            await rolling.FinishAsync().ConfigureAwait(false);
-            cleanupFailed = rolling.Failed;
-            text = rolling.Failed ? rolling.Text : rolling.Text.TrimEnd();
-
-            if (spoken.Length > 1 && _cleanTyped == 0 && !rolling.Unanswered
-                && SpokenText.NeedsWholeLayout(beforeCleanup, text) && Cleanup is { } cleanup
-                && await cleanup(beforeCleanup, CancellationToken.None).ConfigureAwait(false) is { Succeeded: true } whole)
-            {
-                cleanupFailed = false;
-                text = whole.Text;
-            }
-
-            cleanupTime = _clock.Now - startedAt;
-            // Only a rewrite is worth keeping: identical raw text is noise for the miner.
-            if (!string.Equals(text, beforeCleanup, StringComparison.Ordinal)) rawText = beforeCleanup;
-        }
-
-        else if (_phraseFailed is { } failed)
-        {
-            cleanupFailed = failed;
-            var asHeard = new StringBuilder();
-            foreach (var segment in spoken) asHeard.Append(Separator(asHeard.ToString())).Append(segment.AsHeard);
-            if (asHeard.ToString() is var raw && !string.Equals(text, raw, StringComparison.Ordinal)) rawText = raw;
-        }
+        var cleaned = snippet is null
+            ? await FinishCleanupAsync(text, spoken).ConfigureAwait(false)
+            : new Cleaned(text);
+        text = cleaned.Text;
 
         var result = new DictationResult(
             At: releasedAt,
@@ -1073,18 +1061,48 @@ public sealed class DictationEngine : IAsyncDisposable
             ProcessingTime: _clock.Now - releasedAt,
             Text: text,
             Corrections: [.. spoken.SelectMany(s => s.Corrections)],
-            RawText: rawText,
-            CleanupTime: cleanupTime,
-            CleanupFailed: cleanupFailed);
+            RawText: cleaned.RawText,
+            CleanupTime: cleaned.Time,
+            CleanupFailed: cleaned.Failed);
 
-        Completed?.Invoke(this, result);
+        var unsaved = Complete(result);
+        var noticed = Notice;
 
+        await DeliverAsync(text, isSnippet: snippet is not null).ConfigureAwait(false);
+        ReportUnsaved(unsaved, noticed);
+    }
+
+    /// <summary>Raises <see cref="Completed"/>; answers why the history could not be saved, or null. A full disk must not cost the text.</summary>
+    private Exception? Complete(DictationResult result)
+    {
+#pragma warning disable CA1031 // the text still has to be typed, whatever a listener throws
+        try
+        {
+            Completed?.Invoke(this, result);
+            return null;
+        }
+        catch (Exception e)
+        {
+            return e;
+        }
+#pragma warning restore CA1031
+    }
+
+    /// <summary>After the text went out, and only if that raised no notice of its own: a text that is nowhere matters more.</summary>
+    private void ReportUnsaved(Exception? unsaved, string noticed)
+    {
+        if (unsaved is not null && Notice == noticed) ReportNotice($"Not saved in History — {unsaved.Message}");
+    }
+
+    /// <summary>Sends the finished text where this dictation goes, or only what is not typed yet.</summary>
+    private async Task DeliverAsync(string text, bool isSnippet)
+    {
         // In incremental mode every segment was typed as it landed, so there is nothing left
         // to type — injecting here would double the whole utterance.
-        if (InjectIncrementally || (snippet is not null && _cleanTyped > 0))
+        if (InjectIncrementally || (isSnippet && _cleanTyped > 0))
         {
             // The phrase itself was typed as it landed: take it back, then type its block.
-            if (snippet is null || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
+            if (!isSnippet || !await BackspaceAsync(Journal.InjectedText, CancellationToken.None).ConfigureAwait(false)) return;
             _lastTyped = null;
 
             // What stood before the phrase, not a new reading: the app may not have deleted it yet.
@@ -1092,7 +1110,7 @@ public sealed class DictationEngine : IAsyncDisposable
             return;
         }
 
-        if (TypesCleanSentences && snippet is null)
+        if (TypesCleanSentences && !isSnippet)
         {
             await TypeCleanAsync(text).ConfigureAwait(false);
             return;
@@ -1112,8 +1130,59 @@ public sealed class DictationEngine : IAsyncDisposable
 
         await RestoreAnchorAsync().ConfigureAwait(false);
 
-        await TypeFirstAsync(text, verbatim: snippet is not null).ConfigureAwait(false);
+        await TypeFirstAsync(text, verbatim: isSnippet).ConfigureAwait(false);
     }
+
+    /// <summary>Hands over the whole recording, not only the lost phrase, so a retry reads it as one dictation.</summary>
+    private void ReportLostAudio(List<ReadOnlyMemory<float>> pieces, DateTimeOffset releasedAt)
+    {
+        var samples = new float[pieces.Sum(p => p.Length)];
+        var at = 0;
+        foreach (var piece in pieces)
+        {
+            piece.CopyTo(samples.AsMemory(at));
+            at += piece.Length;
+        }
+
+        Failed?.Invoke(this, new FailedDictation(releasedAt, samples));
+    }
+
+    /// <summary>
+    /// The dictation as it goes out: improved by the cleanup that ran beside the recording, or as
+    /// its phrases were typed, or untouched when no cleanup ran.
+    /// </summary>
+    private async Task<Cleaned> FinishCleanupAsync(string text, Segment[] spoken)
+    {
+        if (_rolling is not { } rolling)
+        {
+            return _phraseFailed is { } failed
+                ? new Cleaned(text, RawIfChanged(PhraseText.Join(spoken.Select(s => s.AsHeard)), text), Failed: failed)
+                : new Cleaned(text);
+        }
+
+        var beforeCleanup = text;
+        var startedAt = _clock.Now;
+
+        // Most phrases are done by now. What is left is the last one, however long the dictation.
+        await rolling.FinishAsync().ConfigureAwait(false);
+        var cleanupFailed = rolling.Failed;
+        text = rolling.Failed ? rolling.Text : rolling.Text.TrimEnd();
+
+        if (spoken.Length > 1 && _cleanTyped == 0 && !rolling.Unanswered
+            && SpokenText.NeedsWholeLayout(beforeCleanup, text) && Cleanup is { } cleanup
+            && await cleanup(beforeCleanup, CancellationToken.None).ConfigureAwait(false) is { Succeeded: true } whole)
+        {
+            cleanupFailed = false;
+            text = whole.Text;
+        }
+
+        var cleanupTime = _clock.Now - startedAt;
+        return new Cleaned(text, RawIfChanged(beforeCleanup, text), cleanupTime, cleanupFailed);
+    }
+
+    /// <summary>Only a rewrite is worth keeping: identical raw text is noise for the miner.</summary>
+    private static string? RawIfChanged(string raw, string text) =>
+        string.Equals(text, raw, StringComparison.Ordinal) ? null : raw;
 
     /// <summary>
     /// Copies the selection, applies <paramref name="instruction"/> to it and types the result
@@ -1164,7 +1233,7 @@ public sealed class DictationEngine : IAsyncDisposable
             return;
         }
 
-        Completed?.Invoke(this, new DictationResult(
+        var unsaved = Complete(new DictationResult(
             At: releasedAt,
             AudioDuration: TimeSpan.FromSeconds((double)_capturedSamples / AudioChunk.SampleRate),
             ProcessingTime: _clock.Now - releasedAt,
@@ -1184,6 +1253,7 @@ public sealed class DictationEngine : IAsyncDisposable
         if (await _injector.InjectAsync(edited, CancellationToken.None).ConfigureAwait(false))
             Journal.Record(edited, replaced: selection);
         _lastTyped = null;
+        ReportUnsaved(unsaved, Notice);
     }
 
     /// <summary>
@@ -1298,13 +1368,6 @@ public sealed class DictationEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// What goes between the text so far and the next segment: nothing at the start or after
-    /// a spoken newline, otherwise one space.
-    /// </summary>
-    private static string Separator(ReadOnlySpan<char> soFar) =>
-        soFar.Length == 0 || soFar[^1] == '\n' ? string.Empty : " ";
-
     /// <summary>Adds a closed segment to the ordered transcription chain.</summary>
     /// <remarks>Callers must hold <see cref="_segments"/>.</remarks>
     private void Queue(ReadOnlyMemory<float> piece)
@@ -1354,10 +1417,9 @@ public sealed class DictationEngine : IAsyncDisposable
             // the odds of the right word; this is the pass that guarantees it.
             // ponytail: a correction phrase straddling a segment boundary is missed —
             // boundaries sit in pauses, so that is a phrase said with a pause through it.
-            var (corrected, applied) = _corrector!.Apply(trimmed);
-            if (SpokenPunctuation) corrected = VoiceCommandProcessor.Apply(corrected);
+            var (corrected, applied) = PhraseText.Correct(_corrector!, trimmed, SpokenPunctuation);
 
-            var separator = Separator(_heard);
+            var separator = PhraseText.Separator(_heard);
             var before = _heard;
             var asHeard = corrected;
             _heard += separator + corrected;
@@ -1468,6 +1530,9 @@ public sealed class DictationEngine : IAsyncDisposable
         /// <summary>Handed to an Orca chat.</summary>
         Orca,
     }
+
+    /// <summary>The finished text, and what its cleanup did; the last two are null when none ran.</summary>
+    private readonly record struct Cleaned(string Text, string? RawText = null, TimeSpan? Time = null, bool? Failed = null);
 
     /// <summary>One transcribed segment, the corrections it took, and whether it never got its text.</summary>
     private readonly record struct Segment(string Text, IReadOnlyList<AppliedCorrection> Corrections, bool Lost = false)

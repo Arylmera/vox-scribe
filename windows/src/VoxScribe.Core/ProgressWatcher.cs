@@ -20,7 +20,7 @@ public sealed class ProgressFilter
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("type", out var type)
+                || Said(root, "type") is not { } type
                 || True(root, "isMeta") || True(root, "isSidechain")
                 || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
                 || !message.TryGetProperty("content", out var content))
@@ -28,7 +28,7 @@ public sealed class ProgressFilter
                 return null;
             }
 
-            if (type.GetString() == "user")
+            if (type == "user")
             {
                 // A tool result is a user line too, and does not end the turn's text.
                 if (content.ValueKind == JsonValueKind.String || (content.ValueKind == JsonValueKind.Array && content.EnumerateArray().Any(b => Is(b, "text"))))
@@ -36,12 +36,12 @@ public sealed class ProgressFilter
                 return null;
             }
 
-            if (type.GetString() != "assistant" || content.ValueKind != JsonValueKind.Array) return null;
+            if (type != "assistant" || content.ValueKind != JsonValueKind.Array) return null;
 
             string? note = null;
             foreach (var block in content.EnumerateArray())
             {
-                if (Is(block, "text") && block.TryGetProperty("text", out var text) && text.GetString() is { } said && !string.IsNullOrWhiteSpace(said))
+                if (Is(block, "text") && Said(block, "text") is { } said && !string.IsNullOrWhiteSpace(said))
                 {
                     _held = said;
                 }
@@ -54,14 +54,19 @@ public sealed class ProgressFilter
 
             return note;
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // Not JSON, or a text cut in the middle of an emoji, which GetString refuses.
             return null;
         }
     }
 
     private static bool Is(JsonElement block, string kind) =>
-        block.ValueKind == JsonValueKind.Object && block.TryGetProperty("type", out var t) && t.GetString() == kind;
+        block.ValueKind == JsonValueKind.Object && Said(block, "type") == kind;
+
+    /// <summary>A string property, or null when it is missing or something else: a throw here, on a timer, would end the app.</summary>
+    private static string? Said(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static bool True(JsonElement element, string name) =>
         element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

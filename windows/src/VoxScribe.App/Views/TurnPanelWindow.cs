@@ -22,7 +22,17 @@ internal sealed class TurnPanelWindow : Window
     private const double PanelHeight = 460;
     private const double ScreenGap = 24;
 
-    private readonly StackPanel _blocks = new() { Spacing = Tokens.Space.Base };
+    // Monokai Pro on the dark deck; on the light one its tints do not read, so deeper ones.
+    private const uint AddedOnDark = 0xFFA9DC76;
+    private const uint AddedOnLight = 0xFF2E7D32;
+    private const uint RemovedOnDark = 0xFFAB9DF2; // its purple, not its red: red means recording
+    private const uint RemovedOnLight = 0xFF6A3FB5;
+    private const uint HunkOnDark = 0xFF78DCE8;
+    private const uint HunkOnLight = 0xFF007C8A;
+
+    private readonly EventHandler _onThemeChanged;
+    private StackPanel _blocks = new();
+    private IReadOnlyList<PanelBlock> _shown = [];
 
     /// <summary>Raised by a click on the panel, its close button aside.</summary>
     public event EventHandler? Clicked;
@@ -42,7 +52,25 @@ internal sealed class TurnPanelWindow : Window
         Width = PanelWidth;
         Height = PanelHeight;
         WindowStartupLocation = WindowStartupLocation.Manual;
+
+        _onThemeChanged = (_, _) => Dress();
+        Themes.Changed += _onThemeChanged;
+        Dress();
+    }
+
+    /// <inheritdoc />
+    protected override void OnClosed(EventArgs e)
+    {
+        Themes.Changed -= _onThemeChanged;
+        base.OnClosed(e);
+    }
+
+    /// <summary>Builds the panel in the current theme, around the blocks it already shows.</summary>
+    private void Dress()
+    {
         Background = Tokens.Brushes.Deck;
+        _blocks = new StackPanel { Spacing = Tokens.Space.Base };
+        Fill();
 
         var close = Panels.LinkButton("✕ close");
         close.Focusable = false;
@@ -66,13 +94,12 @@ internal sealed class TurnPanelWindow : Window
     }
 
     /// <summary>The colour of one line of a diff, or null for the plain ink of a context line.</summary>
-    /// <remarks>Monokai Pro on the dark deck; on the cream one its tints do not read, so deeper ones.</remarks>
     internal static Color? DiffColour(string line, bool dark)
     {
         if (line.StartsWith("+++", StringComparison.Ordinal) || line.StartsWith("---", StringComparison.Ordinal)) return null;
-        if (line.StartsWith('+')) return dark ? Color.FromRgb(0xA9, 0xDC, 0x76) : Color.FromRgb(0x2E, 0x7D, 0x32);
-        if (line.StartsWith('-')) return dark ? Color.FromRgb(0xFF, 0x61, 0x88) : Color.FromRgb(0xC6, 0x28, 0x3F);
-        if (line.StartsWith("@@", StringComparison.Ordinal)) return dark ? Color.FromRgb(0x78, 0xDC, 0xE8) : Color.FromRgb(0x00, 0x7C, 0x8A);
+        if (line.StartsWith('+')) return Color.FromUInt32(dark ? AddedOnDark : AddedOnLight);
+        if (line.StartsWith('-')) return Color.FromUInt32(dark ? RemovedOnDark : RemovedOnLight);
+        if (line.StartsWith("@@", StringComparison.Ordinal)) return Color.FromUInt32(dark ? HunkOnDark : HunkOnLight);
         return null;
     }
 
@@ -102,17 +129,10 @@ internal sealed class TurnPanelWindow : Window
         return text;
     }
 
-    /// <summary>Shows <paramref name="blocks"/>, or hides the panel when there are none.</summary>
-    public void Present(IReadOnlyList<PanelBlock> blocks)
+    private void Fill()
     {
-        if (blocks.Count == 0)
-        {
-            Hide();
-            return;
-        }
-
         _blocks.Children.Clear();
-        foreach (var block in blocks)
+        foreach (var block in _shown)
         {
             _blocks.Children.Add(new TextBlock
             {
@@ -122,6 +142,19 @@ internal sealed class TurnPanelWindow : Window
             });
             _blocks.Children.Add(Body(block));
         }
+    }
+
+    /// <summary>Shows <paramref name="blocks"/>, or hides the panel when there are none.</summary>
+    public void Present(IReadOnlyList<PanelBlock> blocks)
+    {
+        if (blocks.Count == 0)
+        {
+            Hide();
+            return;
+        }
+
+        _shown = blocks;
+        Fill();
 
         if (Screens.Primary is { } screen)
         {

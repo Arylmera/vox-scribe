@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
+using VoxScribe.Core;
 
 namespace VoxScribe.App.Views;
 
@@ -246,7 +247,37 @@ internal static class Panels
         TextWrapping = TextWrapping.Wrap,
     };
 
-    /// <summary>A settings text box that persists on focus loss; empty saves as null.</summary>
+    /// <summary>Where <see cref="TrySave"/> says that a save was refused; takes no room until then.</summary>
+    public static TextBlock Problem()
+    {
+        var note = Note(string.Empty);
+        note.Foreground = Tokens.Brushes.Caution;
+        note.IsVisible = false;
+        return note;
+    }
+
+    /// <summary>
+    /// Runs a save from a click, where anything that escapes ends the app. A file the disk refuses, or
+    /// that another program holds, is told in <paramref name="problem"/>.
+    /// </summary>
+    /// <returns>False when it was not saved.</returns>
+    public static bool TrySave(TextBlock problem, Action save)
+    {
+        try
+        {
+            save();
+            problem.IsVisible = false;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            problem.Text = $"Not saved — {e.Message}";
+            problem.IsVisible = true;
+            return false;
+        }
+    }
+
+    /// <summary>A settings text box that persists on focus loss, when its text changed; empty saves as null.</summary>
     public static TextBox Field(string hint, string? value, Action<string?> onCommit)
     {
         var box = new TextBox
@@ -257,12 +288,42 @@ internal static class Panels
             FontSize = Tokens.Fonts.Body,
         };
 
+        // Passing through a box must not save it: the settings may have changed behind the page.
+        var saved = box.Text;
         box.LostFocus += (_, _) =>
         {
+            if (box.Text == saved) return;
             var text = box.Text?.Trim();
             onCommit(string.IsNullOrEmpty(text) ? null : text);
+            saved = box.Text;
         };
 
+        return box;
+    }
+
+    /// <summary>Copies <paramref name="text"/>. Copying is a convenience: another app holding the clipboard must not end this one.</summary>
+    public static async Task CopyAsync(Avalonia.Input.Platform.IClipboard? clipboard, string text)
+    {
+        try
+        {
+            if (clipboard is not null) await clipboard.SetTextAsync(text).ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+            // The callers are click handlers, where anything that escapes ends the app.
+        }
+    }
+
+    /// <summary>A <see cref="Field"/> for a gateway address: one typed without <c>http://</c> gets it.</summary>
+    public static TextBox AddressField(string hint, string? value, Action<string?> onCommit)
+    {
+        TextBox? box = null;
+        box = Field(hint, value, typed =>
+        {
+            var address = EndpointAddress.Complete(typed) ?? typed;
+            box!.Text = address ?? string.Empty;
+            onCommit(address);
+        });
         return box;
     }
 
@@ -336,6 +397,19 @@ internal static class Panels
         // An unselected item's hover/press comes from the theme's flat hover fill.
         Shell.PinHoverStates(button, Tokens.Brushes.Hover, Tokens.Brushes.InkSecondary);
         return button;
+    }
+
+    /// <summary>How the dictation shortcut is used: "Hold X", "Press X" in toggle mode, or its double tap.</summary>
+    public static string DictateGesture(SettingsData data)
+    {
+        var chord = Chord(data.ResolvedPushToTalkKeys);
+        return (data.NeedsDoubleTap(ShortcutSlot.Raw), data.PushToTalkToggle) switch
+        {
+            (false, false) => $"Hold {chord}",
+            (false, true) => $"Press {chord}",
+            (true, false) => $"Double-tap and hold {chord}",
+            (true, true) => $"Double-tap {chord}",
+        };
     }
 
     /// <summary>A chord as key names joined by " + ", or "not set".</summary>

@@ -17,6 +17,9 @@
     <AssemblyTitle>Vox-Scribe</AssemblyTitle>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Lets a switch list every named enum value with no default arm, so that CS8509 fails the
+         build when a new value is missed (PillMode). -->
+    <NoWarn>$(NoWarn);CS8524</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

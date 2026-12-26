@@ -41,7 +41,7 @@ public sealed class PillTests
     {
         foreach (var phase in Enum.GetValues<PillPhase>())
         {
-            face.Update(new PillState(phase, 0.6, TimeSpan.FromSeconds(4), "RAW", "bonjour"));
+            face.Update(new PillState(phase, 0.6, TimeSpan.FromSeconds(4), PillMode.Raw, "bonjour"));
             face.RecordDot.IsVisible.ShouldBe(phase == PillPhase.Recording, $"{theme.Id} {phase}");
         }
     });
@@ -49,11 +49,11 @@ public sealed class PillTests
     [AvaloniaFact]
     public void A_long_preview_never_makes_the_pill_taller() => EachTheme((theme, face) =>
     {
-        face.Update(new PillState(PillPhase.Recording, 0.3, TimeSpan.FromSeconds(2), "RAW", "court"));
+        face.Update(new PillState(PillPhase.Recording, 0.3, TimeSpan.FromSeconds(2), PillMode.Raw, "court"));
         face.Measure(Avalonia.Size.Infinity);
         var height = face.DesiredSize.Height;
 
-        face.Update(new PillState(PillPhase.Recording, 0.3, TimeSpan.FromSeconds(9), "RAW", LongText));
+        face.Update(new PillState(PillPhase.Recording, 0.3, TimeSpan.FromSeconds(9), PillMode.Raw, LongText));
         face.Measure(Avalonia.Size.Infinity);
 
         face.DesiredSize.Height.ShouldBe(height, theme.Id);
@@ -69,7 +69,7 @@ public sealed class PillTests
     [AvaloniaFact]
     public void Nothing_in_the_pill_is_red_but_the_dot() => EachTheme((theme, face) =>
     {
-        face.Update(new PillState(PillPhase.Recording, 0.8, TimeSpan.FromSeconds(1), "CLEAN", "texte"));
+        face.Update(new PillState(PillPhase.Recording, 0.8, TimeSpan.FromSeconds(1), PillMode.Clean, "texte"));
         var red = Tokens.Colors.Record;
         var painted = face.GetVisualDescendants().OfType<Control>().Where(c =>
             (c is Shape { Fill: ISolidColorBrush f } && f.Color == red) ||
@@ -103,7 +103,7 @@ public sealed class PillTests
     public void A_lingering_notice_keeps_its_subject() => EachTheme((theme, face) =>
     {
         var notice = LongText[..75];
-        face.Update(new PillState(PillPhase.Notice, 0, TimeSpan.Zero, "RAW", notice));
+        face.Update(new PillState(PillPhase.Notice, 0, TimeSpan.Zero, PillMode.Raw, notice));
 
         var line = face.GetVisualDescendants().OfType<TextBlock>()
             .First(t => t.TextTrimming == TextTrimming.CharacterEllipsis);
@@ -116,12 +116,12 @@ public sealed class PillTests
     {
         const string RawCleanupWording = "clean";
 
-        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), "RAW", "bonjour"));
+        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), PillMode.Raw, "bonjour"));
         var rawText = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))
             .ToLowerInvariant();
         rawText.Contains(RawCleanupWording, StringComparison.Ordinal).ShouldBeFalse(theme.Id);
 
-        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), "CLEAN", "bonjour"));
+        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), PillMode.Clean, "bonjour"));
         var cleanText = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))
             .ToLowerInvariant();
         cleanText.Contains(RawCleanupWording, StringComparison.Ordinal).ShouldBeTrue(theme.Id);
@@ -134,10 +134,10 @@ public sealed class PillTests
         // makes the assertion check the target width, not wherever the animation clock landed.
         face.Transitions = null;
 
-        face.Update(new PillState(PillPhase.Recording, 0.3, TimeSpan.FromSeconds(2), "RAW", "encore un mot"));
+        face.Update(new PillState(PillPhase.Recording, 0.3, TimeSpan.FromSeconds(2), PillMode.Raw, "encore un mot"));
         var recordingWidth = face.Width;
 
-        face.Update(new PillState(PillPhase.Working, 0.3, TimeSpan.FromSeconds(2), "RAW", "encore un mot"));
+        face.Update(new PillState(PillPhase.Working, 0.3, TimeSpan.FromSeconds(2), PillMode.Raw, "encore un mot"));
 
         face.Width.ShouldBeLessThan(recordingWidth, theme.Id);
     });
@@ -150,13 +150,13 @@ public sealed class PillTests
         // "1.2s · 0.7s" / "1.2s · raw".
         var shortForm = theme.Pill is PillKind.Orb or PillKind.Tide or PillKind.Glass;
 
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "CLEAN", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Clean, string.Empty,
             Cleanup: TimeSpan.FromSeconds(0.7)));
         var text = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         text.ShouldContain("1.2s", customMessage: theme.Id);
         text.ShouldContain("0.7s", customMessage: theme.Id);
 
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "CLEAN", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Clean, string.Empty,
             Cleanup: TimeSpan.FromSeconds(5), CleanupFailed: true));
         var failed = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         failed.ShouldContain(shortForm ? "raw" : "failed", customMessage: theme.Id);
@@ -164,14 +164,14 @@ public sealed class PillTests
         // Command-mode dictations are cleaned too (the transcript is tidied before it is
         // submitted); the cleanup split must read as the cleanup's own outcome, never as if
         // the command itself failed.
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "CMD", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Cmd, string.Empty,
             Cleanup: TimeSpan.FromSeconds(0.7)));
         var cmdOk = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         cmdOk.ShouldContain(shortForm ? "1.2s · 0.7s" : "clean 0.7s", customMessage: theme.Id);
         cmdOk.ToLowerInvariant().ShouldNotContain("cmd failed", customMessage: theme.Id);
         cmdOk.ToLowerInvariant().ShouldNotContain("command failed", customMessage: theme.Id);
 
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "CMD", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Cmd, string.Empty,
             Cleanup: TimeSpan.FromSeconds(5), CleanupFailed: true));
         var cmdFailed = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         cmdFailed.ShouldContain(shortForm ? "1.2s · raw" : "clean failed", customMessage: theme.Id);
@@ -191,7 +191,7 @@ public sealed class PillTests
         // Measuring the face's whole content against the face's own fixed Width (its real
         // budget) holds for all five: if the content naturally needs more than that budget,
         // something is overflowing the pill, in an Auto column, a StackPanel or a dock alike.
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(12.3), "CLEAN", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(12.3), PillMode.Clean, string.Empty,
             Cleanup: TimeSpan.FromSeconds(10.4)));
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 
@@ -213,7 +213,7 @@ public sealed class PillTests
     [AvaloniaFact]
     public void Edit_names_itself_while_working() => EachTheme((theme, face) =>
     {
-        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), "EDIT", "traduis"));
+        face.Update(new PillState(PillPhase.Working, 0.4, TimeSpan.FromSeconds(3), PillMode.Edit, "traduis"));
         var text = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)).ToLowerInvariant();
 
         text.ShouldContain("edit", customMessage: theme.Id);
@@ -223,7 +223,7 @@ public sealed class PillTests
     [AvaloniaFact]
     public void An_edit_latency_says_edit_not_clean() => EachTheme((theme, face) =>
     {
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "EDIT", string.Empty,
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Edit, string.Empty,
             Cleanup: TimeSpan.FromSeconds(0.7)));
         var text = string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)).ToLowerInvariant();
 
@@ -234,7 +234,7 @@ public sealed class PillTests
     [AvaloniaFact]
     public void No_pill_still_asks_you_to_speak_once_the_text_is_typed() => EachTheme((theme, face) =>
     {
-        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), "RAW", string.Empty));
+        face.Update(new PillState(PillPhase.Latency, 0, TimeSpan.FromSeconds(1.2), PillMode.Raw, string.Empty));
         string.Join(' ', face.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))
             .ShouldNotContain("Speak now", customMessage: theme.Id);
     });

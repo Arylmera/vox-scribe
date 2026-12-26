@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
 using VoxScribe.App.Views.Settings;
@@ -57,9 +58,15 @@ internal sealed class SettingsPage : UserControl
 
     private ShortcutSlot _recordingSlot;
     private IDisposable? _recorder;
+    private (string? Mascot, string? Accent) _mascotShown;
+    private readonly TextBlock _problem = Panels.Problem();
 
     /// <summary>Builds the page with <paramref name="tab"/> open.</summary>
-    public SettingsPage(AppSettings settings, DictationEngine? engine, SettingsTab tab)
+    /// <param name="settings">Read and saved by every section.</param>
+    /// <param name="engine">The dictation engine, or null without a platform layer.</param>
+    /// <param name="tab">The section shown first.</param>
+    /// <param name="orcaTarget">Says which Orca chat the Orca chord sends to; null shows no target, and looks nowhere.</param>
+    public SettingsPage(AppSettings settings, DictationEngine? engine, SettingsTab tab, Func<Task<string>>? orcaTarget = null)
     {
         _settings = settings;
         _engine = engine;
@@ -84,13 +91,13 @@ internal sealed class SettingsPage : UserControl
             IsVisible = false,
         };
 
+        _mascotShown = (_settings.Data.Mascot, _settings.Data.MascotAccent);
+
         // Built once: the shortcut recorders live inside their section, and a control can only
         // be parented once — swapping tabs re-hosts these instances.
         _sections[SettingsTab.General] = GeneralSection.Build(_settings, Save);
         _sections[SettingsTab.Speech] = SpeechSection.Build(_settings, Save);
-        var orca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli());
-        _sections[SettingsTab.Shortcuts] = ShortcutsSection.Build(_settings, Save, _keys, _keyWarning,
-            () => orca.DescribeTargetAsync(CancellationToken.None));
+        _sections[SettingsTab.Shortcuts] = ShortcutsSection.Build(_settings, Save, _keys, _keyWarning, orcaTarget);
         _sections[SettingsTab.Claude] = ClaudeSection.Build(_settings, Save, ClaudePlugin.RunAsync);
         _sections[SettingsTab.Typing] = TypingSection.Build(_settings, Save);
         _sections[SettingsTab.Cleanup] = CleanupSection.Build(_settings, Save);
@@ -146,6 +153,7 @@ internal sealed class SettingsPage : UserControl
             {
                 Panels.Docked(Shell.PageTitle(Shell.Caps("Settings")), Dock.Top),
                 Panels.Docked(tabs, Dock.Top),
+                Panels.Docked(_problem, Dock.Top),
                 new ScrollViewer
                 {
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -159,6 +167,17 @@ internal sealed class SettingsPage : UserControl
         // tray); a live key-capture hook must never outlive it.
         DetachedFromVisualTree += (_, _) => CancelRecording();
 
+        // The mascot's own menu picks one too. Posted: that pick can come while a section builds.
+        void OnChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+        {
+            ShowProblem();
+            FollowMascot();
+        });
+        AttachedToVisualTree += (_, _) => _settings.Changed += OnChanged;
+        DetachedFromVisualTree += (_, _) => _settings.Changed -= OnChanged;
+
+        _problem.Margin = new Thickness(0, 0, 0, Tokens.Space.Base);
+        ShowProblem();
         ShowAllChords();
         Select(tab);
     }
@@ -186,32 +205,7 @@ internal sealed class SettingsPage : UserControl
 
     // ---- Chord recorder: moved verbatim from SettingsWindow ----
 
-    private int[]? Chord(ShortcutSlot slot) => slot switch
-    {
-        ShortcutSlot.Raw => _settings.Data.ResolvedPushToTalkKeys,
-        ShortcutSlot.Cleanup => _settings.Data.CleanupPushToTalkKeys,
-        ShortcutSlot.Undo => _settings.Data.UndoKeys,
-        ShortcutSlot.Command => _settings.Data.CommandKeys,
-        ShortcutSlot.Edit => _settings.Data.EditKeys,
-        ShortcutSlot.Orca => _settings.Data.OrcaKeys,
-        _ => null,
-    };
-
-    private void SaveChord(ShortcutSlot slot, int[]? chord)
-    {
-        var data = _settings.Data;
-        Save(slot switch
-        {
-            // The raw slot cannot be unbound; a null here never happens (Escape cancels).
-            ShortcutSlot.Raw => data with { PushToTalkKeys = chord, PushToTalkKey = chord![0] },
-            ShortcutSlot.Cleanup => data with { CleanupPushToTalkKeys = chord },
-            ShortcutSlot.Undo => data with { UndoKeys = chord },
-            ShortcutSlot.Command => data with { CommandKeys = chord },
-            ShortcutSlot.Edit => data with { EditKeys = chord },
-            ShortcutSlot.Orca => data with { OrcaKeys = chord },
-            _ => data,
-        });
-    }
+    private void SaveChord(ShortcutSlot slot, int[]? chord) => Save(_settings.Data.WithChord(slot, chord));
 
     private void StartRecording(ShortcutSlot slot)
     {
@@ -273,10 +267,10 @@ internal sealed class SettingsPage : UserControl
     {
         foreach (var (slot, key) in _keys)
         {
-            key.Content = Chord(slot) is { Length: > 0 } chord ? ChordLabel(chord) : "NOT BOUND";
+            key.Content = _settings.Data.Chord(slot) is { Length: > 0 } chord ? ChordLabel(chord) : "NOT BOUND";
         }
 
-        var altGr = _keys.Keys.Any(slot => Chord(slot)?.Contains(VkRightAlt) == true);
+        var altGr = _keys.Keys.Any(slot => _settings.Data.Chord(slot).Contains(VkRightAlt));
         _keyWarning.Text = altGr
             ? "Right Alt is AltGr on many European layouts — binding it here will interfere "
             + "with typing @, €, \\ and |."
@@ -289,13 +283,26 @@ internal sealed class SettingsPage : UserControl
 
     private void Save(SettingsData data)
     {
-        var before = _settings.Data;
-        _settings.Update(data);
+        _settings.TryUpdate(data);
+        ShowProblem();
+        FollowMascot();
+    }
 
+    /// <summary>Read from the settings, so it outlives the rebuild that a theme pick causes.</summary>
+    private void ShowProblem()
+    {
+        _problem.IsVisible = _settings.Refusal is not null;
+        _problem.Text = $"Not saved — {_settings.Refusal} The change works until you close Vox-Scribe, and the next save tries it again.";
+    }
+
+    private void FollowMascot()
+    {
         // A theme pick rebuilds the whole window (Themes.Changed); a mascot pick changes no
         // theme, so Appearance rebuilds itself to move its selection marks and show or hide
         // the mascot-accent row.
-        if ((before.Mascot, before.MascotAccent) == (data.Mascot, data.MascotAccent)) return;
+        var picked = (_settings.Data.Mascot, _settings.Data.MascotAccent);
+        if (picked == _mascotShown) return;
+        _mascotShown = picked;
 
         _sections[SettingsTab.Appearance] = AppearanceSection.Build(_settings, Save, _engine);
         if (Tab == SettingsTab.Appearance) _host.Content = _sections[SettingsTab.Appearance];

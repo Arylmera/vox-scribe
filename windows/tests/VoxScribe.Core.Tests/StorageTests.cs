@@ -1,3 +1,4 @@
+using VoxScribe.Abstractions;
 using VoxScribe.Core;
 using VoxScribe.Dictionary;
 using Shouldly;
@@ -19,6 +20,107 @@ public sealed class DictionaryFileTests : IDisposable
     public void Dispose()
     {
         if (File.Exists(_path)) File.Delete(_path);
+    }
+
+    /// <summary>The engine reads the entries on its own thread while the page edits them.</summary>
+    [Fact]
+    public void Entries_being_read_do_not_change_under_the_reader()
+    {
+        var file = new DictionaryFile(_path);
+        var kept = DictionaryEntry.Correction("cloud code", "Claude Code");
+        file.Add(kept);
+        file.Add(DictionaryEntry.Correction("whisper flow", "Wispr Flow"));
+
+        var read = new List<DictionaryEntry>();
+        foreach (var entry in file.Entries)
+        {
+            read.Add(entry);
+            file.Add(DictionaryEntry.Correction("a", "b"));
+            file.Update(kept with { Write = "changed" });
+            file.Remove(kept.Id);
+        }
+
+        read.Select(e => e.Write).ShouldBe(["Claude Code", "Wispr Flow"]);
+        file.Entries.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void A_hand_edit_made_while_the_app_runs_survives_its_next_change()
+    {
+        var file = new DictionaryFile(_path);
+        var kept = DictionaryEntry.Correction("cloud code", "Claude Code");
+        var dropped = DictionaryEntry.Term("Vercel");
+        file.Add(kept);
+        file.Add(dropped);
+        File.AppendAllText(_path, "\n# my own words\nby hand -> kept\nbroken -> \n");
+
+        file.Add(DictionaryEntry.Term("Anthropic"));
+        file.Update(kept with { Write = "Claude" });
+        file.Remove(dropped.Id);
+
+        File.ReadAllLines(_path)[^6..].ShouldBe(["cloud code -> Claude", "", "# my own words", "by hand -> kept", "broken -> ", "Anthropic"]);
+        file.Entries.Select(e => e.ToFileLine()).ShouldBe(["cloud code -> Claude", "by hand -> kept", "Anthropic"]);
+        new DictionaryFile(_path).Entries.Select(e => e.Write).ShouldBe(file.Entries.Select(e => e.Write));
+    }
+
+    [Fact]
+    public void A_line_changed_both_by_hand_and_in_the_app_keeps_both()
+    {
+        var file = new DictionaryFile(_path);
+        var entry = DictionaryEntry.Correction("cloud code", "Claude Code");
+        file.Add(entry);
+        File.WriteAllText(_path, "cloud code -> Cloud Code");
+
+        file.Update(entry with { Write = "Claude" });
+
+        file.Entries.Select(e => e.Write).ShouldBe(["Cloud Code", "Claude"]);
+        File.ReadAllLines(_path).ShouldBe(["cloud code -> Cloud Code", "cloud code -> Claude"]);
+    }
+
+    [Fact]
+    public void A_rule_turned_off_by_hand_is_still_the_same_rule()
+    {
+        var file = new DictionaryFile(_path);
+        var entry = DictionaryEntry.Correction("cloud code", "Claude Code");
+        file.Add(entry);
+        File.WriteAllText(_path, "# off: cloud code -> Claude Code");
+
+        file.Update(entry with { IsEnabled = false });
+
+        File.ReadAllLines(_path).ShouldBe(["# off: cloud code -> Claude Code"]);
+    }
+
+    [Fact]
+    public void An_empty_file_gets_the_explanation()
+    {
+        File.WriteAllText(_path, "");
+        new DictionaryFile(_path).Add(DictionaryEntry.Term("Anthropic"));
+
+        File.ReadAllText(_path).ShouldStartWith("# VoxScribe dictionary");
+    }
+
+    /// <summary>An editor or an antivirus: the change waits for it, as the save already does.</summary>
+    [Fact]
+    public void A_file_held_for_a_moment_is_read_once_it_is_free()
+    {
+        File.WriteAllText(_path, "Anthropic");
+        var held = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        AtomicFile.Read(_path, _ => held.Dispose()).ShouldBe("Anthropic");
+    }
+
+    [Fact]
+    public void A_file_deleted_while_the_app_runs_comes_back_whole()
+    {
+        var file = new DictionaryFile(_path);
+        file.Add(DictionaryEntry.Term("Anthropic"));
+        var before = File.ReadAllText(_path);
+        File.Delete(_path);
+
+        file.Remove(Guid.NewGuid());
+
+        File.ReadAllText(_path).ShouldBe(before);
+        before.ShouldStartWith("# VoxScribe dictionary");
     }
 
     [Fact]
@@ -332,6 +434,24 @@ public sealed class AppSettingsTests : IDisposable
             file.ShouldNotContain("sk-other-456");
             file.ShouldContain("dpapi:");
         }
+    }
+
+    [Theory]
+    [InlineData("SttApiKey", "CleanupApiKey")]
+    [InlineData("CleanupApiKey", "SttApiKey")]
+    public void A_plaintext_key_beside_a_protected_one_is_migrated_too(string guarded, string clear)
+    {
+        var settings = new AppSettings(_path);
+        settings.Update(settings.Data with { SttApiKey = "sk-made-up-1", CleanupApiKey = "sk-made-up-2" });
+        var file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(_path))!;
+        file[clear] = "sk-made-up-3";
+        File.WriteAllText(_path, file.ToJsonString());
+
+        var reopened = new AppSettings(_path);
+
+        (clear == "SttApiKey" ? reopened.Data.SttApiKey : reopened.Data.CleanupApiKey).ShouldBe("sk-made-up-3");
+        (guarded == "SttApiKey" ? reopened.Data.SttApiKey : reopened.Data.CleanupApiKey).ShouldNotBeNull();
+        if (OperatingSystem.IsWindows()) File.ReadAllText(_path).ShouldNotContain("sk-made-up-3");
     }
 
     [Fact]

@@ -73,14 +73,6 @@ public sealed class Composition : IAsyncDisposable
     public ITextInjector? Injector { get; }
 
     /// <summary>
-    /// Whether transcription is possible: a local model on disk, or a remote endpoint
-    /// configured — the missing-model banner is wrong on a machine that dictates remotely.
-    /// </summary>
-    public static bool IsModelInstalled =>
-        ParakeetTranscriber.Locate() is not null
-        || new AppSettings(AppSettings.DefaultPath).Data.SttEndpoint is { Length: > 0 };
-
-    /// <summary>
     /// Keys held by any of <paramref name="others"/> that strictly contains
     /// <paramref name="chord"/>, minus the chord itself — the keys whose being down means the
     /// user is reaching for the longer shortcut, not this one.
@@ -95,11 +87,15 @@ public sealed class Composition : IAsyncDisposable
             .Distinct()];
     }
 
-    /// <summary>An unbound chord is an empty one: the hook exists but can never complete.</summary>
-    private static int[] Chord(int[]? keys) => keys is { Length: > 0 } ? keys : [];
+    /// <summary>The keys that make the hook of <paramref name="slot"/> stand aside for a longer chord.</summary>
+    internal static int[] Blockers(SettingsData data, ShortcutSlot slot) =>
+        Blockers(data.Chord(slot), [.. Enum.GetValues<ShortcutSlot>().Where(s => s != slot).Select(data.Chord)]);
 
     /// <summary>Lets another launch of the app drive this one, or null without an engine.</summary>
     private RemoteControl? Remote { get; init; }
+
+    /// <summary>Says which Orca chat the Orca chord sends to now, or null when nothing may look it up.</summary>
+    public Func<Task<string>>? OrcaTarget { get; init; }
 
     /// <summary>Transcribes a file into the history; answers what went wrong, or null. Null without a platform layer.</summary>
     public Func<string, Task<string?>>? ImportAudio { get; private init; }
@@ -135,23 +131,49 @@ public sealed class Composition : IAsyncDisposable
 #pragma warning restore CA1031
     }
 
+    /// <summary>Saves a setting changed outside the Settings page; the pill or the mascot says it when the save is refused.</summary>
+    internal static bool SaveSetting(AppSettings settings, DictationEngine? engine, SettingsData data)
+    {
+        if (settings.TryUpdate(data)) return true;
+        engine?.ReportNotice($"Setting not saved — {settings.Refusal}");
+        return false;
+    }
+
+    /// <summary>Keeps the audio of a dictation that could not be transcribed, and says so either way.</summary>
+    internal static void KeepLostAudio(DictationEngine engine, bool keepHistory, FailedDictations failed, FailedDictation dictation)
+    {
+        if (keepHistory && failed.Add(dictation))
+            engine.ReportNotice("Transcription failed — audio kept, retry it in History");
+        // The gateway has given its reason already; the local model alone says nothing.
+        else if (!engine.Notice.StartsWith("Transcription failed", StringComparison.Ordinal))
+            engine.ReportNotice(keepHistory
+                ? "Transcription failed — the audio could not be kept"
+                : "Transcription failed — not kept, history is off");
+    }
+
     /// <summary>Builds the object graph.</summary>
     public static Composition Create()
     {
         var settings = new AppSettings(AppSettings.DefaultPath);
+        if (!settings.WasRead) Program.LogNotice("settings.json could not be read — the defaults are in use");
 
         var dictionary = new DictionaryFile(DictionaryFile.DefaultPath);
         var transcripts = new TranscriptStore(TranscriptStore.DefaultPath);
+        if (!dictionary.WasRead) Program.LogNotice("dictionary.txt could not be read — it is empty for now");
+        if (!transcripts.WasRead) Program.LogNotice("transcripts.jsonl could not be read — it is empty for now");
 
         var capture = PlatformFactory.CreateAudioCapture(() => settings.Data.AudioDeviceId);
+        // An unbound chord is an empty one: the hook exists but can never complete.
         // Each shortcut can ask for a double tap; off, the wrapper passes everything through.
-        IHotkeySource? Tappable(string slot, IHotkeySource? hook) => hook is null ? null
-            : new DoubleTapHotkey(hook, () => settings.Data.DoubleTapShortcuts?.Contains(slot) == true);
+        IHotkeySource? Hook(ShortcutSlot slot) => PlatformFactory.CreateHotkeySource(settings.Data.Chord(slot)) is { } hook
+            ? new DoubleTapHotkey(hook, () => settings.Data.NeedsDoubleTap(slot))
+            : null;
 
-        var hotkey = Tappable("Raw", PlatformFactory.CreateHotkeySource(settings.Data.ResolvedPushToTalkKeys));
+        var hotkey = Hook(ShortcutSlot.Raw);
         var injector = PlatformFactory.CreateTextInjector();
         var focusAnchor = PlatformFactory.CreateFocusAnchor();
 
+        var orca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli());
         DictationEngine? engine = null;
         ReadAloud? readAloud = null;
         ClaudeBridge? claude = null;
@@ -162,7 +184,7 @@ public sealed class Composition : IAsyncDisposable
 
         if (available)
         {
-            var modelDirectory = settings.Data.ModelDirectory ?? ParakeetTranscriber.Locate();
+            var modelDirectory = ParakeetTranscriber.Locate(settings.Data.ModelDirectory);
 
             // The network layers are built before the engine, so the failure report closes
             // over a slot that is filled once the engine exists. Every failure goes to the
@@ -176,12 +198,12 @@ public sealed class Composition : IAsyncDisposable
 
             // A configured remote endpoint wins over the local model: it is an explicit
             // user choice, and the machines that set it deliberately have no local model.
-            ITranscriber transcriber = settings.Data.SttEndpoint is { Length: > 0 } endpoint
+            ITranscriber transcriber = settings.Data.ResolvedSttEndpoint is { } endpoint
                 // The local model stands in while the gateway is down and is only then in memory.
                 // Looked up at each load, so a model downloaded later counts without a restart.
                 ? new FallbackTranscriber(
                     new RemoteTranscriber(endpoint, settings.Data.SttModel, settings.Data.SttApiKey, Program.LogNotice),
-                    () => (settings.Data.ModelDirectory ?? ParakeetTranscriber.Locate()) is { } local
+                    () => ParakeetTranscriber.Locate(settings.Data.ModelDirectory) is { } local
                         ? new ParakeetTranscriber(local)
                         : null,
                     message => watching?.ReportNotice(message))
@@ -193,11 +215,7 @@ public sealed class Composition : IAsyncDisposable
             // empty chord never fires, and all of them share the one keyboard hook, so an
             // idle listener costs nothing. What it buys is that binding one for the first
             // time works immediately instead of after a restart.
-            var cleanupHotkey = Tappable("Cleanup", PlatformFactory.CreateHotkeySource(Chord(settings.Data.CleanupPushToTalkKeys)));
-            var undoHotkey = Tappable("Undo", PlatformFactory.CreateHotkeySource(Chord(settings.Data.UndoKeys)));
-            var commandHotkey = Tappable("Command", PlatformFactory.CreateHotkeySource(Chord(settings.Data.CommandKeys)));
-            var editHotkey = Tappable("Edit", PlatformFactory.CreateHotkeySource(Chord(settings.Data.EditKeys)));
-            var orcaHotkey = Tappable("Orca", PlatformFactory.CreateHotkeySource(Chord(settings.Data.OrcaKeys)));
+            var hooks = Enum.GetValues<ShortcutSlot>().ToDictionary(slot => slot, slot => slot == ShortcutSlot.Raw ? hotkey : Hook(slot));
 
             // Escape throws a dictation away. The hook never swallows keys, so outside a
             // recording Escape still reaches whatever app has it — the engine ignores it.
@@ -210,12 +228,12 @@ public sealed class Composition : IAsyncDisposable
             engine = new DictationEngine(
                 capture!, hotkey!, transcriber, injector!,
                 () => dictionary.Entries,
-                cleanupHotkey: cleanupHotkey,
+                cleanupHotkey: hooks[ShortcutSlot.Cleanup],
                 focusAnchor: focusAnchor,
                 cancelHotkey: cancelHotkey,
-                undoHotkey: undoHotkey,
-                commandHotkey: commandHotkey,
-                editHotkey: editHotkey,
+                undoHotkey: hooks[ShortcutSlot.Undo],
+                commandHotkey: hooks[ShortcutSlot.Command],
+                editHotkey: hooks[ShortcutSlot.Edit],
                 voiceChat: injector is IKeySender keys
                     ? new VoiceChatMuter(keys, () => settings.Data.MuteVoiceChat, ReportFailure)
                     : null,
@@ -223,29 +241,18 @@ public sealed class Composition : IAsyncDisposable
                     ? new DictationCues(player, () => settings.Data.DictationSounds,
                         () => settings.Data.ResolvedDictationSoundVolume, Program.LogNotice)
                     : null,
-                orcaHotkey: orcaHotkey);
+                orcaHotkey: hooks[ShortcutSlot.Orca]);
 
             // Right Shift and Left Shift + Right Shift both satisfy the shorter chord. Each
             // hook is told the keys that belong only to a longer chord containing its own,
             // and stands aside while any of them is held.
             void Rearm()
             {
-                (IHotkeySource? Hook, int[] Keys)[] chords =
-                [
-                    (hotkey, settings.Data.ResolvedPushToTalkKeys),
-                    (cleanupHotkey, Chord(settings.Data.CleanupPushToTalkKeys)),
-                    (undoHotkey, Chord(settings.Data.UndoKeys)),
-                    (commandHotkey, Chord(settings.Data.CommandKeys)),
-                    (editHotkey, Chord(settings.Data.EditKeys)),
-                    (orcaHotkey, Chord(settings.Data.OrcaKeys)),
-                ];
-
-                foreach (var (hook, own) in chords)
+                foreach (var (slot, hook) in hooks)
                 {
                     if (hook is null) continue;
-                    PlatformFactory.UpdateHotkeyChord(hook, own);
-                    PlatformFactory.UpdateHotkeyBlockers(
-                        hook, Blockers(own, [.. chords.Where(c => c.Hook != hook).Select(c => c.Keys)]));
+                    PlatformFactory.UpdateHotkeyChord(hook, settings.Data.Chord(slot));
+                    PlatformFactory.UpdateHotkeyBlockers(hook, Blockers(settings.Data, slot));
                 }
             }
 
@@ -261,26 +268,9 @@ public sealed class Composition : IAsyncDisposable
 
             watching = engine;
 
-            // Rebuilt on every settings change, like the chords: the cleaner holds nothing
-            // but its endpoint, so swapping it live is free — and "restart to apply" on a
-            // field you just typed reads as broken.
-            TextCleaner? BuildCleaner() => settings.Data.CleanupEndpoint is { Length: > 0 } cleanupEndpoint
-                ? new TextCleaner(cleanupEndpoint, settings.Data.CleanupModel, settings.Data.CleanupApiKey, ReportFailure)
-                : null;
-
-            string? Tone() => AppTones.For(settings.Data.Tones, watching?.WindowTitle);
-
-            Func<string, string, CancellationToken, Task<EditOutcome>>? BuildEdit() =>
-                settings.Data.CleanupEndpoint is { Length: > 0 } editEndpoint
-                    ? new TextEditor(
-                        editEndpoint,
-                        settings.Data.EditModel is { Length: > 0 } editModel ? editModel : settings.Data.CleanupModel,
-                        settings.Data.CleanupApiKey).EditAsync
-                    : null;
-
             // The Orca chord: the plugin hook logs which Orca chat you write in, and the CLI
             // puts the dictation there. No window comes forward, so a game keeps its focus.
-            engine.DeliverToOrca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli()).TryDeliverAsync;
+            engine.DeliverToOrca = orca.TryDeliverAsync;
 
             // A freshly recorded shortcut must work right away — "restart to apply" reads
             // as "recording is broken". The hook reads Keys per event, so swapping the
@@ -289,20 +279,7 @@ public sealed class Composition : IAsyncDisposable
             void Apply()
             {
                 Rearm();
-                live.ToggleMode = settings.Data.PushToTalkToggle;
-                live.AutoStopSilenceSeconds = settings.Data.AutoStopSilenceSeconds;
-                live.IncrementalInjection = settings.Data.IncrementalInjection;
-                live.SpokenPunctuation = settings.Data.SpokenPunctuation;
-                live.AnchorFocus = settings.Data.AnchorFocus;
-                live.SmartJoin = settings.Data.SmartJoin;
-                live.AutoCleanup = settings.Data.AutoCleanup;
-                live.CommandWindowTitle = settings.Data.CommandWindowTitle;
-                var cleaner = BuildCleaner();
-                live.Cleanup = cleaner is null
-                    ? null
-                    : (text, cancellationToken) => cleaner.TryCleanAsync(text, Tone(), cancellationToken);
-                live.WarmCleanup = cleaner is null ? null : () => _ = cleaner.WarmAsync(Tone());
-                live.Edit = BuildEdit();
+                EngineSettings.Apply(live, settings, ReportFailure);
             }
 
             Apply();
@@ -316,13 +293,12 @@ public sealed class Composition : IAsyncDisposable
             if (player is not null)
             {
                 readAloud = new ReadAloud(() => settings.Data, player);
-                // The log only, not the engine's notice: the pill is hidden while idle, and a
-                // notice raised then would eat the next dictation failure's linger. The tray
-                // tooltip shows it instead (App).
+                // The log only, not the engine's notice: the tray tooltip shows it, and keeps it (App).
                 readAloud.Failed += (_, message) => Program.LogNotice(message);
                 readAloud.Watch(ReadAloud.DefaultDirectory);
                 var reader = readAloud;
-                foreach (var key in new[] { hotkey, cleanupHotkey, commandHotkey, cancelHotkey, editHotkey, orcaHotkey })
+                // Undo records nothing, so it lets the voice go on.
+                foreach (var key in hooks.Where(h => h.Key != ShortcutSlot.Undo).Select(h => h.Value).Append(cancelHotkey))
                 {
                     if (key is not null) key.Pressed += (_, _) => reader.Stop();
                 }
@@ -369,7 +345,7 @@ public sealed class Composition : IAsyncDisposable
                     case MicAction.Start: live.BeginCommand(); break;
                     case MicAction.Stop: live.EndUtterance(); break;
                     case MicAction.Cancel: _ = live.CancelAsync(); break;
-                    case MicAction.Conversation: settings.Update(settings.Data with { Conversation = !settings.Data.Conversation }); break;
+                    case MicAction.Conversation: SaveSetting(settings, live, settings.Data with { Conversation = !settings.Data.Conversation }); break;
                 }
             };
             bridge.Start();
@@ -391,35 +367,18 @@ public sealed class Composition : IAsyncDisposable
             if (PlatformFactory.CreateAudioFileReader() is { } files)
             {
                 var recording = new RecordingTranscription(
-                    transcriber, () => dictionary.Entries, () => settings.Data.SpokenPunctuation);
+                    transcriber, () => dictionary.Entries, () => settings.Data.SpokenPunctuation, () => live.Loading);
                 importAudio = path => ImportAsync(path, files, recording, transcripts);
             }
 
             var failed = failedDictations = new FailedDictations(
                 Core.FailedDictations.DefaultDirectory, transcriber,
-                () => dictionary.Entries, () => settings.Data.SpokenPunctuation);
-            engine.Failed += (_, dictation) =>
-            {
-                if (settings.Data.KeepHistory && failed.Add(dictation))
-                    live.ReportNotice("Transcription failed — audio kept, retry it in History");
-            };
+                () => dictionary.Entries, () => settings.Data.SpokenPunctuation, () => live.Loading);
+            engine.Failed += (_, dictation) => KeepLostAudio(live, settings.Data.KeepHistory, failed, dictation);
 
             engine.Completed += (_, result) =>
             {
-                if (!settings.Data.KeepHistory) return;
-
-                transcripts.Add(new TranscriptRecord
-                {
-                    At = result.At,
-                    AudioSeconds = result.AudioDuration.TotalSeconds,
-                    ProcessingSeconds = result.ProcessingTime.TotalSeconds,
-                    Text = result.Text,
-                    Corrections = result.Corrections.Count > 0 ? result.Corrections : null,
-                    RawText = result.RawText,
-                    CleanupSeconds = result.CleanupTime?.TotalSeconds,
-                    CleanupFailed = result.CleanupFailed,
-                    Edited = result.Edited ? true : null,
-                });
+                if (settings.Data.KeepHistory) transcripts.Add(TranscriptRecord.From(result));
             };
         }
 
@@ -427,6 +386,7 @@ public sealed class Composition : IAsyncDisposable
         {
             Remote = remote,
             ImportAudio = importAudio,
+            OrcaTarget = () => orca.DescribeTargetAsync(CancellationToken.None),
         };
     }
 

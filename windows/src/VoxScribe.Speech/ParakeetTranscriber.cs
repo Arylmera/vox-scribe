@@ -84,6 +84,13 @@ public sealed class ParakeetTranscriber : ITranscriber
     /// <summary>Finds a directory containing a complete model, or null.</summary>
     public static string? Locate() => DefaultSearchPaths().FirstOrDefault(IsComplete);
 
+    /// <summary>
+    /// The model the app uses: the folder named in the settings when there is one, even over a
+    /// model found elsewhere, else <see cref="Locate()"/>. Null when that holds no complete model.
+    /// </summary>
+    public static string? Locate(string? chosen) =>
+        chosen is null ? Locate() : IsComplete(chosen) ? chosen : null;
+
     /// <summary>Whether <paramref name="directory"/> holds every required file.</summary>
     /// <remarks>
     /// Worth checking before loading: a truncated download fails with an opaque protobuf

@@ -111,8 +111,8 @@ internal sealed class OrbPill : PillFace
         // Orb's compact strip is too tight for the full "clean 0.7s"/"clean failed" split;
         // the short form drops the word.
         var meta = working
-            ? state.Mode == "CLEAN" ? "POLISHING · CLEAN" : $"WORKING · {state.Mode}"
-            : ShortTimerLine(state, state.Mode);
+            ? (state.Mode == PillMode.Clean ? "POLISHING · " : "WORKING · ") + ModeTag(state.Mode)
+            : ShortTimerLine(state, ModeTag(state.Mode));
         var open = HasPreview(state);
         _label.Text = meta;
         _labelChip.IsVisible = !open;
