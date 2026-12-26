@@ -177,7 +177,8 @@ Two kinds of entry:
 
 **ADD** opens the editor with live warnings when a rule would misfire on common words.
 Each entry can be toggled **ON/OFF** without deleting it. **OPEN DICTIONARY.TXT** opens
-the underlying file directly.
+the underlying file directly. You can edit it while the app runs: your lines and comments
+stay when the app next changes the dictionary, which is also when it starts to use them.
 
 **Suggestions.** When the cleanup model has made the same one-word fix in three or more
 dictations (`kubernets → kubernetes`), it appears at the top of the list with **ADD** and
@@ -303,3 +304,5 @@ read-aloud toggle under CLEANUP. A failure shows on the tray icon's tooltip.
 
 `%LOCALAPPDATA%\VoxScribe\` holds `settings.json`, `dictionary.txt`, `transcripts.jsonl`
 and the model under `models\parakeet-v3\` (or `parakeet-v2\`). Delete the folder and the app starts fresh.
+If `settings.json` cannot be read, the app starts with the defaults and leaves the file alone. A
+file with a mistake in it is copied to `settings.json.damaged` before the first save.

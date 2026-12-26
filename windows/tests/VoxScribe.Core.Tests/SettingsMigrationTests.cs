@@ -42,6 +42,69 @@ public sealed class SettingsMigrationTests
             d => d.EditKeys.ShouldBeNull(),
             d => d.EditModel.ShouldBeNull());
 
+    private static string Folder() => Directory.CreateTempSubdirectory("vox-").FullName;
+
+    [Fact]
+    public void Settings_locked_at_launch_are_kept_and_take_in_the_next_change()
+    {
+        var path = Path.Combine(Folder(), "settings.json");
+        var first = new AppSettings(path);
+        first.Update(first.Data with { CleanupEndpoint = "http://keep.test/v1", CleanupApiKey = "sk-made-up", KeepHistory = false, AutoStopSilenceSeconds = 5 });
+        var before = File.ReadAllText(path);
+
+        AppSettings settings;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            settings = new AppSettings(path);
+            settings.WasRead.ShouldBeFalse();
+            settings.Update(settings.Data with { SmartJoin = !settings.Data.SmartJoin });
+        }
+
+        File.ReadAllText(path).ShouldBe(before, "still locked: nothing is written");
+        settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
+
+        settings.WasRead.ShouldBeTrue();
+        foreach (var data in new[] { settings.Data, new AppSettings(path).Data })
+        {
+            data.CleanupEndpoint.ShouldBe("http://keep.test/v1");
+            data.CleanupApiKey.ShouldBe("sk-made-up");
+            data.KeepHistory.ShouldBeFalse();
+            data.SmartJoin.ShouldBe(!new SettingsData().SmartJoin);
+            data.AutoStopSilenceSeconds.ShouldBe(7);
+        }
+    }
+
+    [Fact]
+    public async Task Settings_locked_for_a_moment_at_launch_are_read()
+    {
+        var path = Path.Combine(Folder(), "settings.json");
+        File.WriteAllText(path, """{ "CleanupEndpoint": "http://keep.test/v1" }""");
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(async () => { await Task.Delay(100); await held.DisposeAsync(); });
+
+        var settings = new AppSettings(path);
+        await release;
+
+        settings.WasRead.ShouldBeTrue();
+        settings.Data.CleanupEndpoint.ShouldBe("http://keep.test/v1");
+    }
+
+    /// <summary>One comma missing after a hand edit: the rest of the file is still worth keeping.</summary>
+    [Fact]
+    public void Damaged_settings_are_kept_beside_before_the_first_save()
+    {
+        const string damaged = """{ "CleanupEndpoint": "http://keep.test/v1" "KeepHistory": false }""";
+        var path = Path.Combine(Folder(), "settings.json");
+        File.WriteAllText(path, damaged);
+
+        var settings = new AppSettings(path);
+        File.ReadAllText(path).ShouldBe(damaged);
+        settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
+
+        File.ReadAllText(path + ".damaged").ShouldBe(damaged);
+        new AppSettings(path).Data.AutoStopSilenceSeconds.ShouldBe(7);
+    }
+
     /// <summary>The generated reader writes 0 to an init property that the file does not name.</summary>
     [Fact]
     public void Auto_stop_keeps_its_default_in_a_file_from_before_it()

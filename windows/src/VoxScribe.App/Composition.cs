@@ -147,6 +147,7 @@ public sealed class Composition : IAsyncDisposable
     public static Composition Create()
     {
         var settings = new AppSettings(AppSettings.DefaultPath);
+        if (!settings.WasRead) Program.LogNotice("settings.json could not be read — defaults are in use, the file is left as it is");
 
         var dictionary = new DictionaryFile(DictionaryFile.DefaultPath);
         var transcripts = new TranscriptStore(TranscriptStore.DefaultPath);

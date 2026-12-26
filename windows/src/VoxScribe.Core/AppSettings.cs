@@ -2,6 +2,7 @@ using VoxScribe.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace VoxScribe.Core;
@@ -356,7 +357,15 @@ public sealed class AppSettings
     public AppSettings(string path)
     {
         _path = path;
-        Data = Load(path, out var clearKey);
+        var clearKey = false;
+        for (var attempt = 0; attempt < ReadAttempts; attempt++)
+        {
+            // An antivirus or a backup holds the file for a moment.
+            if (attempt > 0) Thread.Sleep(ReadPause);
+            WasRead = TryLoad(path, out var data, out clearKey, out var damaged);
+            Data = data;
+            if (WasRead || damaged) break;
+        }
 
         // A settings file written before keys were protected, or edited by hand, carries one in
         // the clear. Rewriting once here is the whole migration — no subscriber exists yet, so
@@ -368,7 +377,16 @@ public sealed class AppSettings
     public static string DefaultPath => DataDirectory.File("settings.json");
 
     /// <summary>Current values.</summary>
-    public SettingsData Data { get; private set; }
+    public SettingsData Data { get; private set; } = new();
+
+    /// <summary>
+    /// False while the file exists and could not be read: <see cref="Data"/> then started from the
+    /// defaults, which must never replace what the file holds.
+    /// </summary>
+    public bool WasRead { get; private set; }
+
+    private const int ReadAttempts = 10;
+    private static readonly TimeSpan ReadPause = TimeSpan.FromMilliseconds(50);
 
     /// <summary>Raised after a successful save.</summary>
     public event EventHandler? Changed;
@@ -377,6 +395,14 @@ public sealed class AppSettings
     /// <remarks><see cref="Data"/> keeps the keys in the clear; only the file is protected.</remarks>
     public void Update(SettingsData data)
     {
+        if (!WasRead && !Recover(ref data))
+        {
+            // Still held: the change lasts until the app quits, and the next one tries again.
+            Data = data;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
         Data = data;
 
         var stored = data with
@@ -391,29 +417,70 @@ public sealed class AppSettings
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private static SettingsData Load(string path, out bool clearKey)
+    /// <summary>
+    /// Makes the file safe to write after a failed read at launch. Readable now: what the app
+    /// changed since is put on top of it. Damaged: it is kept beside, as <c>settings.json.damaged</c>.
+    /// </summary>
+    /// <returns>False when the file still cannot be read.</returns>
+    private bool Recover(ref SettingsData data)
     {
-        clearKey = false;
+        if (TryLoad(_path, out var stored, out _, out var damaged))
+        {
+            data = Merge(stored, data);
+        }
+        else
+        {
+            if (!damaged) return false;
+            File.Copy(_path, _path + ".damaged", overwrite: true);
+        }
+
+        WasRead = true;
+        return true;
+    }
+
+    /// <summary><paramref name="stored"/> with every value of <paramref name="current"/> that is no longer the default.</summary>
+    private static SettingsData Merge(SettingsData stored, SettingsData current)
+    {
+        static JsonObject Json(SettingsData data) =>
+            JsonSerializer.SerializeToNode(data, SettingsJsonContext.Default.SettingsData)!.AsObject();
+
+        var merged = Json(stored);
+        var defaults = Json(new SettingsData());
+        foreach (var (name, value) in Json(current))
+        {
+            if (!JsonNode.DeepEquals(value, defaults[name])) merged[name] = value?.DeepClone();
+        }
+
+        return merged.Deserialize(SettingsJsonContext.Default.SettingsData)!;
+    }
+
+    /// <summary>Reads the file; false, with the defaults, when it is there and cannot be read or understood.</summary>
+    private static bool TryLoad(string path, out SettingsData data, out bool clearKey, out bool damaged)
+    {
+        data = new SettingsData();
+        clearKey = damaged = false;
 
         // Corrupt or unreadable settings must never stop the app launching — defaults are
         // always a working configuration.
         try
         {
-            if (!File.Exists(path)) return new SettingsData();
+            if (!File.Exists(path)) return true;
 
-            var data = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJsonContext.Default.SettingsData)
-                       ?? new SettingsData();
+            data = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJsonContext.Default.SettingsData)
+                   ?? new SettingsData();
             clearKey = IsClear(data.SttApiKey) || IsClear(data.CleanupApiKey);
 
-            return data with
+            data = data with
             {
                 SttApiKey = Unprotect(data.SttApiKey),
                 CleanupApiKey = Unprotect(data.CleanupApiKey),
             };
+            return true;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
-            return new SettingsData();
+            damaged = e is JsonException;
+            return false;
         }
     }
 
