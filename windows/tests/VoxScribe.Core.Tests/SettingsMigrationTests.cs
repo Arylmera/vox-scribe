@@ -62,7 +62,7 @@ public sealed class SettingsMigrationTests
         using (Hold(path))
         {
             settings = new AppSettings(path, _ => { });
-            settings.Recovered += (_, _) => recovered++;
+            settings.ReadFromFile += (_, _) => recovered++;
             settings.WasRead.ShouldBeFalse();
             settings.Update(settings.Data with { DoubleTapShortcuts = ["Raw"] });
             settings.Recover();
@@ -95,6 +95,49 @@ public sealed class SettingsMigrationTests
 
         settings.WasRead.ShouldBeTrue();
         settings.Data.CleanupEndpoint.ShouldBe("http://keep.test/v1");
+    }
+
+    [Fact]
+    public void A_hand_edit_made_while_the_app_runs_survives_its_next_save()
+    {
+        var path = Path.Combine(Folder(), "settings.json");
+        var settings = new AppSettings(path);
+        settings.Update(settings.Data with { CleanupModel = "first", Snippets = [new Snippet("old", "1"), new Snippet("both", "2")], PushToTalkKeys = [1, 2] });
+        var fromFile = 0;
+        settings.ReadFromFile += (_, _) => fromFile++;
+
+        var other = new AppSettings(path);
+        other.Update(other.Data with { CleanupModel = "by hand", KeepHistory = false, Snippets = [new Snippet("both", "2"), new Snippet("hand", "3")], PushToTalkKeys = [3] });
+        settings.Update(settings.Data with { AutoStopSilenceSeconds = 7, KeepHistory = true, Snippets = [.. settings.Data.Snippets!, new Snippet("app", "4")], PushToTalkKeys = [1, 4] });
+
+        fromFile.ShouldBe(1);
+        foreach (var data in new[] { settings.Data, new AppSettings(path).Data })
+        {
+            data.CleanupModel.ShouldBe("by hand");
+            data.AutoStopSilenceSeconds.ShouldBe(7);
+            data.KeepHistory.ShouldBeFalse("the app did not change it");
+            data.Snippets!.Select(s => s.Say).ShouldBe(["both", "hand", "app"]);
+            data.PushToTalkKeys.ShouldBe([1, 4], "changed on both sides: the app's, whole");
+        }
+
+        settings.Update(settings.Data with { AutoStopSilenceSeconds = 8 });
+        fromFile.ShouldBe(1, "its own save is no hand edit");
+    }
+
+    [Fact]
+    public void A_mistake_made_by_hand_while_the_app_runs_is_kept_beside()
+    {
+        var path = Path.Combine(Folder(), "settings.json");
+        var settings = new AppSettings(path);
+        settings.Update(settings.Data with { CleanupModel = "mine" });
+        File.WriteAllText(path, "{ oops");
+
+        settings.Update(settings.Data with { AutoStopSilenceSeconds = 7 });
+
+        File.ReadAllText(path + ".damaged").ShouldBe("{ oops");
+        File.Exists(path + ".damaged-2").ShouldBeFalse();
+        var data = new AppSettings(path).Data;
+        (data.CleanupModel, data.AutoStopSilenceSeconds).ShouldBe(("mine", 7));
     }
 
     /// <summary>Another Windows account, or a file copied from another PC. The value is made up.</summary>

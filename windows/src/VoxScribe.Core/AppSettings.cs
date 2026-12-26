@@ -2,6 +2,7 @@ using VoxScribe.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace VoxScribe.Core;
@@ -356,6 +357,10 @@ public sealed class AppSettings
     /// <summary>The keys Windows could not decrypt, as the file holds them: kept until another one is typed.</summary>
     private string? _sealedStt, _sealedCleanup;
 
+    /// <summary>The file as last read or written, to notice a hand edit and to know what the app changed since.</summary>
+    private string? _onDisk;
+    private SettingsData _saved = new();
+
     /// <summary>Loads settings from <paramref name="path"/>, or defaults if absent.</summary>
     /// <param name="path">The settings file.</param>
     /// <param name="wait">Waits between two tries at a held file; null sleeps.</param>
@@ -396,30 +401,40 @@ public sealed class AppSettings
     /// <summary>Raised when <see cref="Data"/> was replaced.</summary>
     public event EventHandler? Changed;
 
-    /// <summary>Raised when a file that was held at launch has been read: every value may be new.</summary>
-    public event EventHandler? Recovered;
+    /// <summary>
+    /// Raised when values came from the file after launch: it was held then, or was edited by hand
+    /// since. Every value may be new.
+    /// </summary>
+    public event EventHandler? ReadFromFile;
 
     /// <summary>Replaces and persists the settings.</summary>
     /// <remarks>
     /// <see cref="Data"/> keeps the keys in the clear; only the file is protected. After a failed read
     /// at launch, <paramref name="data"/> was built on the defaults and never reaches the file: it
-    /// lasts until the file can be read, and what the file holds then wins.
+    /// lasts until the file can be read, and what the file holds then wins. A hand edit made while the
+    /// app runs is taken in first; only a value changed on both sides is the app's.
     /// </remarks>
     public void Update(SettingsData data)
     {
-        bool recovered;
+        bool fromFile;
         // The pages save from the UI thread, the Claude Code band from a pool thread.
         lock (_gate)
         {
-            recovered = ReadAgain();
-            if (!recovered)
+            fromFile = ReadAgain();
+            if (!fromFile)
             {
+                // Before the file is touched: a disk that refuses must not undo the change here.
                 Data = data;
-                if (WasRead) Save(data);
+                if (WasRead)
+                {
+                    fromFile = TakeHandEdits(ref data);
+                    Data = data;
+                    Save(data);
+                }
             }
         }
 
-        if (recovered) Recovered?.Invoke(this, EventArgs.Empty);
+        if (fromFile) ReadFromFile?.Invoke(this, EventArgs.Empty);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -431,7 +446,7 @@ public sealed class AppSettings
             if (!ReadAgain()) return;
         }
 
-        Recovered?.Invoke(this, EventArgs.Empty);
+        ReadFromFile?.Invoke(this, EventArgs.Empty);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -449,14 +464,73 @@ public sealed class AppSettings
 
         if (damaged)
         {
-            // Kept beside, then free to be replaced. An earlier copy is not overwritten.
-            var copy = _path + ".damaged";
-            for (var n = 2; File.Exists(copy); n++) copy = $"{_path}.damaged-{n}";
-            File.Copy(_path, copy);
+            KeepDamaged();
             WasRead = true;
         }
 
         return false;
+    }
+
+    /// <summary>Copies a file nobody can read beside, so that it is free to be replaced. An earlier copy is not overwritten.</summary>
+    private void KeepDamaged()
+    {
+        var copy = _path + ".damaged";
+        for (var n = 2; File.Exists(copy); n++) copy = $"{_path}.damaged-{n}";
+        File.Copy(_path, copy);
+        _onDisk = File.ReadAllText(copy);
+    }
+
+    /// <summary>Puts what the app changed in <paramref name="data"/> on top of a file edited by hand since the last save.</summary>
+    /// <returns>True when the file had something new.</returns>
+    private bool TakeHandEdits(ref SettingsData data)
+    {
+        // Gone altogether: the save brings it back.
+        if (!File.Exists(_path) || AtomicFile.Read(_path) == _onDisk) return false;
+
+        var before = _saved;
+        if (TryLoad(_path, out var stored, out _, out var damaged))
+        {
+            data = Merge(stored, before, data);
+            return true;
+        }
+
+        if (!damaged) throw new IOException("settings.json is held by another program");
+        KeepDamaged();
+        return false;
+    }
+
+    /// <summary><paramref name="stored"/> with every value that differs between <paramref name="before"/> and <paramref name="after"/>.</summary>
+    private static SettingsData Merge(SettingsData stored, SettingsData before, SettingsData after)
+    {
+        static JsonObject Json(SettingsData data) =>
+            JsonSerializer.SerializeToNode(data, SettingsJsonContext.Default.SettingsData)!.AsObject();
+
+        var (merged, old) = (Json(stored), Json(before));
+        foreach (var (name, value) in Json(after))
+        {
+            if (JsonNode.DeepEquals(value, old[name])) continue;
+            merged[name] = IsRows(merged[name]) && IsRows(old[name]) && IsRows(value)
+                ? MergeRows(merged[name], old[name], value)
+                : value?.DeepClone();
+        }
+
+        return merged.Deserialize(SettingsJsonContext.Default.SettingsData)!;
+    }
+
+    /// <summary>Snippets and tones, or none of them. A shortcut is a list too, but means nothing in pieces.</summary>
+    private static bool IsRows(JsonNode? node) => node is null || (node is JsonArray rows && rows.All(r => r is JsonObject));
+
+    /// <summary>The rows added on either side are kept, and the ones removed on either side are gone.</summary>
+    private static JsonArray MergeRows(JsonNode? stored, JsonNode? before, JsonNode? after)
+    {
+        static List<JsonNode?> Rows(JsonNode? node) => node is JsonArray rows ? [.. rows] : [];
+        static List<JsonNode?> Except(List<JsonNode?> rows, List<JsonNode?> others) =>
+            [.. rows.Where(r => !others.Any(o => JsonNode.DeepEquals(o, r)))];
+
+        var removed = Except(Rows(before), Rows(after));
+        var added = Except(Rows(after), Rows(before));
+        var kept = Except(Rows(stored), removed);
+        return [.. kept.Concat(Except(added, kept)).Select(r => r?.DeepClone())];
     }
 
     private void Save(SettingsData data)
@@ -470,7 +544,9 @@ public sealed class AppSettings
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        AtomicFile.Write(_path, JsonSerializer.Serialize(stored, SettingsJsonContext.Default.SettingsData));
+        var text = JsonSerializer.Serialize(stored, SettingsJsonContext.Default.SettingsData);
+        AtomicFile.Write(_path, text);
+        (_onDisk, _saved) = (text, data);
     }
 
     /// <summary>Reads the file; false, with the defaults, when it is there and cannot be read or understood.</summary>
@@ -485,7 +561,8 @@ public sealed class AppSettings
         {
             if (!File.Exists(path)) return true;
 
-            data = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJsonContext.Default.SettingsData)
+            var text = File.ReadAllText(path);
+            data = JsonSerializer.Deserialize(text, SettingsJsonContext.Default.SettingsData)
                    ?? new SettingsData();
             clearKey = IsClear(data.SttApiKey) || IsClear(data.CleanupApiKey);
 
@@ -497,6 +574,7 @@ public sealed class AppSettings
             };
             _sealedStt = data.SttApiKey is null ? stored.SttApiKey : null;
             _sealedCleanup = data.CleanupApiKey is null ? stored.CleanupApiKey : null;
+            (_onDisk, _saved) = (text, data);
             return true;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)

@@ -307,4 +307,7 @@ read-aloud toggle under CLEANUP. A failure shows on the tray icon's tooltip.
 and the model under `models\parakeet-v3\` (or `parakeet-v2\`). Delete the folder and the app starts fresh.
 If another program holds `settings.json` at launch, the app starts with the defaults, leaves the
 file alone and reads it as soon as it can: your settings then replace what you changed meanwhile. A
-file with a mistake in it is copied to `settings.json.damaged` before the first save.
+file with a mistake in it is copied to `settings.json.damaged` before the first save. You can also
+edit it while the app runs: the app takes your edit in the next time it saves a setting, and keeps
+its own value only for a setting changed on both sides. A changed endpoint or model of the speech
+engine still needs a restart.

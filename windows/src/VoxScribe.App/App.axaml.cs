@@ -179,12 +179,19 @@ public partial class App : Application
             if (!settings.WasRead) return;
             timer.Stop();
         };
-        settings.Recovered += (_, _) => Dispatcher.UIThread.Post(() =>
-        {
-            // The speech engine is chosen at launch.
-            if (tray is not null) tray.ToolTipText = "Vox-Scribe — your settings are back, restart to use all of them";
-        });
+        settings.ReadFromFile += Back;
         timer.Start();
+
+        // Once: a hand edit taken in later raises the same event.
+        void Back(object? sender, EventArgs e)
+        {
+            settings.ReadFromFile -= Back;
+            Dispatcher.UIThread.Post(() =>
+            {
+                // The speech engine is chosen at launch.
+                if (tray is not null) tray.ToolTipText = "Vox-Scribe — your settings are back, restart to use all of them";
+            });
+        }
     }
 
     private void OnTraySettings(object? sender, EventArgs e)
