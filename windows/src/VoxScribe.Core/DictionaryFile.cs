@@ -83,18 +83,21 @@ public sealed class DictionaryFile
     {
         // Gone altogether: the next save brings it back.
         if (!File.Exists(_path)) return;
-        var text = File.ReadAllText(_path);
+        var text = AtomicFile.Read(_path);
         if (text == _onDisk) return;
 
         var known = _entries.ToList();
         _lines = Lines(text).ConvertAll(line =>
         {
-            var same = line.Entry is { } read ? known.FindIndex(e => e.ToFileLine() == read.ToFileLine()) : -1;
+            if (line.Entry is not { } read) return line;
+
+            // The same rule turned on or off by hand is still that rule.
+            var same = known.FindIndex(e => (e.Kind, e.Hear, e.Write) == (read.Kind, read.Hear, read.Write));
             if (same < 0) return line;
 
-            var entry = known[same];
+            var id = known[same].Id;
             known.RemoveAt(same);
-            return line with { Entry = entry };
+            return line with { Entry = read with { Id = id } };
         });
         _onDisk = text;
     }
@@ -184,8 +187,8 @@ public sealed class DictionaryFile
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
 
-        // A new file gets the explanation; an existing one keeps the lines it has, comments included.
-        if (_onDisk is null) lines = [.. Lines(Header), .. lines];
+        // A new or empty file gets the explanation; an existing one keeps the lines it has, comments included.
+        if (string.IsNullOrWhiteSpace(_onDisk)) lines = [.. Lines(Header), .. lines];
         var text = string.Concat(lines.Select(l => l.Text + Environment.NewLine));
         AtomicFile.Write(_path, text, System.Text.Encoding.UTF8);
 

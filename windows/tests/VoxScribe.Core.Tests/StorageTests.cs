@@ -1,3 +1,4 @@
+using VoxScribe.Abstractions;
 using VoxScribe.Core;
 using VoxScribe.Dictionary;
 using Shouldly;
@@ -74,6 +75,38 @@ public sealed class DictionaryFileTests : IDisposable
 
         file.Entries.Select(e => e.Write).ShouldBe(["Cloud Code", "Claude"]);
         File.ReadAllLines(_path).ShouldBe(["cloud code -> Cloud Code", "cloud code -> Claude"]);
+    }
+
+    [Fact]
+    public void A_rule_turned_off_by_hand_is_still_the_same_rule()
+    {
+        var file = new DictionaryFile(_path);
+        var entry = DictionaryEntry.Correction("cloud code", "Claude Code");
+        file.Add(entry);
+        File.WriteAllText(_path, "# off: cloud code -> Claude Code");
+
+        file.Update(entry with { IsEnabled = false });
+
+        File.ReadAllLines(_path).ShouldBe(["# off: cloud code -> Claude Code"]);
+    }
+
+    [Fact]
+    public void An_empty_file_gets_the_explanation()
+    {
+        File.WriteAllText(_path, "");
+        new DictionaryFile(_path).Add(DictionaryEntry.Term("Anthropic"));
+
+        File.ReadAllText(_path).ShouldStartWith("# VoxScribe dictionary");
+    }
+
+    /// <summary>An editor or an antivirus: the change waits for it, as the save already does.</summary>
+    [Fact]
+    public void A_file_held_for_a_moment_is_read_once_it_is_free()
+    {
+        File.WriteAllText(_path, "Anthropic");
+        var held = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        AtomicFile.Read(_path, _ => held.Dispose()).ShouldBe("Anthropic");
     }
 
     [Fact]
