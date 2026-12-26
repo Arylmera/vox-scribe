@@ -61,9 +61,10 @@ internal enum PillMode
 /// <param name="Text">Preview or notice text, untruncated; faces show its tail on one line.</param>
 /// <param name="Cleanup">Cleanup time, in <see cref="PillPhase.Latency"/> after a cleaned dictation; null otherwise.</param>
 /// <param name="CleanupFailed">True when that cleanup fell back to the raw text.</param>
+/// <param name="Toggle">True when a second press ends the dictation, not the release.</param>
 internal readonly record struct PillState(
     PillPhase Phase, double Level, TimeSpan Elapsed, PillMode Mode, string Text,
-    TimeSpan? Cleanup = null, bool CleanupFailed = false);
+    TimeSpan? Cleanup = null, bool CleanupFailed = false, bool Toggle = false);
 
 /// <summary>
 /// A theme's pill silhouette. Built fresh for each theme (it caches the theme's brushes),

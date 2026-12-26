@@ -70,6 +70,21 @@ public sealed class PillModeTests
         string.Join('\n', shown).ShouldBe(Expected.ReplaceLineEndings("\n"));
     }
 
+    [AvaloniaTheory]
+    [Xunit.InlineData(false, "Speak now — release to type")]
+    [Xunit.InlineData(true, "Speak now — press again to type")]
+    public void Fluent_says_how_the_dictation_ends(bool toggle, string expected)
+    {
+        var face = new FluentPill();
+        var window = new Window { Content = face };
+        window.Show();
+
+        face.Update(new PillState(PillPhase.Recording, 0.3, TimeSpan.FromSeconds(2), PillMode.Raw, string.Empty, Toggle: toggle));
+
+        face.GetVisualDescendants().OfType<TextBlock>().ShouldContain(t => t.Text == expected);
+        window.Close();
+    }
+
     private static IEnumerable<string> Words(string name, Func<PillFace> create)
     {
         foreach (var mode in Enum.GetValues<PillMode>())

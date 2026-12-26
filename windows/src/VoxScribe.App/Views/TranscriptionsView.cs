@@ -132,7 +132,7 @@ public sealed class TranscriptionsView : UserControl
         _count.Text = $"{total} RECORDING{(total == 1 ? "" : "S")}";
         _empty.Content = records.Count > 0 ? null : Panels.EmptyState(
             total == 0 ? "NO RECORDINGS" : "NO MATCHES",
-            total == 0 ? "Hold the push-to-talk key and speak." : "Try a different search.");
+            total == 0 ? "Use your shortcut anywhere and speak." : "Try a different search.");
 
         var waiting = _failed?.Count ?? 0;
         _failedRow.IsVisible = waiting > 0;

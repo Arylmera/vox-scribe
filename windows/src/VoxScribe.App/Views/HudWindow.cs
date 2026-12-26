@@ -318,7 +318,8 @@ public sealed class HudWindow : Window
         // Perceptual lift: speech RMS sits low in [0,1]; gain then sqrt makes it visibly move.
         var level = recording ? Math.Sqrt(Math.Clamp(_engine.Level * Tokens.Motion.LevelGain, 0, 1)) : 0;
         Show(new PillState(
-            recording ? PillPhase.Recording : PillPhase.Working, level, _clock.Elapsed, Mode(), _engine.PartialText));
+            recording ? PillPhase.Recording : PillPhase.Working, level, _clock.Elapsed, Mode(), _engine.PartialText,
+            Toggle: _engine.ToggleMode));
 
         ShowIfHidden(idle: false);
     }

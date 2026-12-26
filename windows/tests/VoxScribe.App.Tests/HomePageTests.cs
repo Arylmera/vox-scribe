@@ -51,6 +51,23 @@ public sealed class HomePageTests
         Named(window, "Type again").Count().ShouldBe(5);
     }
 
+    [AvaloniaTheory]
+    [Xunit.InlineData(false, false, "Hold")]
+    [Xunit.InlineData(true, false, "Press")]
+    [Xunit.InlineData(false, true, "Double-tap and hold")]
+    [Xunit.InlineData(true, true, "Double-tap")]
+    public void The_status_line_says_how_the_shortcut_works(bool toggle, bool doubleTap, string gesture)
+    {
+        var settings = new AppSettings(Path.Combine(Directory.CreateTempSubdirectory().FullName, "settings.json"));
+        settings.Update(settings.Data with { PushToTalkToggle = toggle, DoubleTapShortcuts = doubleTap ? [nameof(ShortcutSlot.Raw)] : [] });
+
+        var window = Host(new HomePage(Store(0), settings, _ => { }, _ => Task.CompletedTask));
+
+        var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+        texts.ShouldContain(t => t.EndsWith($" · {gesture} {Panels.Chord(settings.Data.ResolvedPushToTalkKeys)} to dictate", StringComparison.OrdinalIgnoreCase));
+        texts.ShouldNotContain(t => t.StartsWith("Hold your", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Both ways, so one of them fails on any PC when the folder is ignored: with a model installed or without.</summary>
     [AvaloniaTheory]
     [Xunit.InlineData(true)]

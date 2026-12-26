@@ -150,7 +150,7 @@ internal sealed class HomePage : UserControl
             ? $"Remote · {data.SttModel}"
             : _settings is null || ParakeetTranscriber.Locate(data.ModelDirectory) is not null ? "Parakeet · local" : "No speech model — see Settings";
         var cleanup = data.ResolvedCleanupEndpoint is not null ? $"Cleanup via {data.CleanupModel}" : "Cleanup off";
-        return Shell.Caps($"Ready · {model} · {cleanup} · Hold {Panels.Chord(data.ResolvedPushToTalkKeys)} to dictate");
+        return Shell.Caps($"Ready · {model} · {cleanup} · {Panels.DictateGesture(data)} to dictate");
     }
 
     private static Control BuildStats(HomeStatsResult stats)
@@ -285,7 +285,7 @@ internal sealed class HomePage : UserControl
         var recent = records.Take(RecentCount).ToList();
         if (recent.Count == 0)
         {
-            list.Children.Add(Panels.EmptyState("NO DICTATIONS YET", "Hold your shortcut anywhere and speak."));
+            list.Children.Add(Panels.EmptyState("NO DICTATIONS YET", "Use your shortcut anywhere and speak."));
         }
 
         for (var i = 0; i < recent.Count; i++) list.Children.Add(BuildRow(recent[i], i));

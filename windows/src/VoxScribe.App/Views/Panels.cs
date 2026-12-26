@@ -365,6 +365,19 @@ internal static class Panels
         return button;
     }
 
+    /// <summary>How the dictation shortcut is used: "Hold X", "Press X" in toggle mode, or its double tap.</summary>
+    public static string DictateGesture(SettingsData data)
+    {
+        var chord = Chord(data.ResolvedPushToTalkKeys);
+        return (data.NeedsDoubleTap(ShortcutSlot.Raw), data.PushToTalkToggle) switch
+        {
+            (false, false) => $"Hold {chord}",
+            (false, true) => $"Press {chord}",
+            (true, false) => $"Double-tap and hold {chord}",
+            (true, true) => $"Double-tap {chord}",
+        };
+    }
+
     /// <summary>A chord as key names joined by " + ", or "not set".</summary>
     public static string Chord(int[]? keys) =>
         keys is { Length: > 0 } ? string.Join(" + ", keys.Select(PlatformFactory.KeyDisplayName)) : "not set";
