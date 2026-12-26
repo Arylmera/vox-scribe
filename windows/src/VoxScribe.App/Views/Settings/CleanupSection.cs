@@ -10,7 +10,7 @@ internal static class CleanupSection
     /// <summary>Builds the section.</summary>
     public static Control Build(AppSettings settings, Action<SettingsData> save)
     {
-        var endpoint = Panels.Field("http://192.168.1.100:4000/v1  (empty = type it as transcribed)",
+        var endpoint = Panels.AddressField("http://192.168.1.100:4000/v1  (empty = type it as transcribed)",
             settings.Data.CleanupEndpoint,
             v => save(settings.Data with { CleanupEndpoint = v }));
         var model = Panels.Field("Alias the gateway routes on",

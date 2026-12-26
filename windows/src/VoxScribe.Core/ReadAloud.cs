@@ -367,9 +367,9 @@ public sealed class ReadAloud : IDisposable
         var voice = english ? settings.EnglishVoice : settings.TtsVoice;
 
         // The cleanup endpoint is the chat gateway; machines that only set STT use that one.
-        var (endpoint, key) = settings.CleanupEndpoint is { Length: > 0 } cleanup
+        var (endpoint, key) = settings.ResolvedCleanupEndpoint is { } cleanup
             ? (cleanup, settings.CleanupApiKey)
-            : (settings.SttEndpoint, settings.SttApiKey);
+            : (settings.ResolvedSttEndpoint, settings.SttApiKey);
         if (endpoint is not { Length: > 0 })
         {
             Fail("Read-aloud skipped — no gateway endpoint set (Settings → CLEANUP)");

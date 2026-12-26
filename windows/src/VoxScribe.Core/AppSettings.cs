@@ -140,6 +140,10 @@ public sealed record SettingsData
     /// </summary>
     public string? SttEndpoint { get; init; }
 
+    /// <summary><see cref="SttEndpoint"/> as it can be called, or null: a file edited by hand must never stop the app.</summary>
+    [JsonIgnore]
+    public string? ResolvedSttEndpoint => EndpointAddress.Complete(SttEndpoint);
+
     /// <summary>Model name the remote gateway routes on.</summary>
     public string SttModel { get; set; } = "stt-mac";
 
@@ -193,6 +197,10 @@ public sealed record SettingsData
     /// it is repaired, because typed text is never taken back.
     /// </remarks>
     public string? CleanupEndpoint { get; init; }
+
+    /// <summary><see cref="CleanupEndpoint"/> as it can be called, or null.</summary>
+    [JsonIgnore]
+    public string? ResolvedCleanupEndpoint => EndpointAddress.Complete(CleanupEndpoint);
 
     /// <summary>Alias the gateway routes the cleanup call on.</summary>
     /// <remarks>

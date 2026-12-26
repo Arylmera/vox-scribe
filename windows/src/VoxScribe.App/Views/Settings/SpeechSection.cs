@@ -174,7 +174,7 @@ internal static class SpeechSection
 
     private static StackPanel Remote(AppSettings settings, Action<SettingsData> save)
     {
-        var endpoint = Panels.Field("http://192.168.1.100:4000/v1  (empty = transcribe locally)",
+        var endpoint = Panels.AddressField("http://192.168.1.100:4000/v1  (empty = transcribe locally)",
             settings.Data.SttEndpoint,
             v => save(settings.Data with { SttEndpoint = v }));
         var model = Panels.Field("Model name the gateway routes on",

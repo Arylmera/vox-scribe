@@ -146,10 +146,10 @@ internal sealed class HomePage : UserControl
 
     private string StatusLine(SettingsData data)
     {
-        var model = data.SttEndpoint is { Length: > 0 }
+        var model = data.ResolvedSttEndpoint is not null
             ? $"Remote · {data.SttModel}"
             : _settings is null || ParakeetTranscriber.Locate() is not null ? "Parakeet · local" : "No speech model — see Settings";
-        var cleanup = data.CleanupEndpoint is { Length: > 0 } ? $"Cleanup via {data.CleanupModel}" : "Cleanup off";
+        var cleanup = data.ResolvedCleanupEndpoint is not null ? $"Cleanup via {data.CleanupModel}" : "Cleanup off";
         return Shell.Caps($"Ready · {model} · {cleanup} · Hold {Panels.Chord(data.ResolvedPushToTalkKeys)} to dictate");
     }
 

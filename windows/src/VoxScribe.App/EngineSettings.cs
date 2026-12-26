@@ -23,7 +23,7 @@ internal static class EngineSettings
 
         // Built again on every change: the cleaner and the editor hold nothing but their
         // endpoint, so swapping them live is free.
-        if (data.CleanupEndpoint is not { Length: > 0 } endpoint)
+        if (data.ResolvedCleanupEndpoint is not { } endpoint)
         {
             engine.Cleanup = null;
             engine.WarmCleanup = null;

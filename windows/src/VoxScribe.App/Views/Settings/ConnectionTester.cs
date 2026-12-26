@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
+using VoxScribe.Core;
 
 namespace VoxScribe.App.Views.Settings;
 
@@ -82,6 +83,8 @@ internal static class ConnectionTester
     {
         if (string.IsNullOrEmpty(endpoint))
             return (false, "No endpoint configured — transcription is local.");
+        if (EndpointAddress.Complete(endpoint) is not { } address)
+            return (false, "That is not a web address — it looks like http://192.168.1.100:4000/v1.");
 
         try
         {
@@ -90,7 +93,7 @@ internal static class ConnectionTester
                 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
             var started = Stopwatch.GetTimestamp();
-            using var response = await http.GetAsync(endpoint.TrimEnd('/') + "/models");
+            using var response = await http.GetAsync(address.TrimEnd('/') + "/models");
             var elapsed = Stopwatch.GetElapsedTime(started);
 
             if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)

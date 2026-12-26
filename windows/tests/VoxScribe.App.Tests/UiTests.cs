@@ -400,6 +400,23 @@ public sealed class SettingsPageTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [Xunit.InlineData("Cleanup")]
+    [Xunit.InlineData("Speech")]
+    public void An_address_typed_without_its_scheme_is_completed(string tab)
+    {
+        var settings = new AppSettings(_path);
+        var page = new SettingsPage(settings, null, Enum.Parse<SettingsTab>(tab));
+        var box = page.GetLogicalDescendants().OfType<TextBox>()
+            .First(b => b.Watermark?.StartsWith("http://", StringComparison.Ordinal) == true);
+
+        box.Text = "192.168.1.100:4000/v1";
+        box.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Input.InputElement.LostFocusEvent));
+
+        box.Text.ShouldBe("http://192.168.1.100:4000/v1");
+        (tab == "Cleanup" ? settings.Data.CleanupEndpoint : settings.Data.SttEndpoint).ShouldBe(box.Text);
+    }
+
     /// <summary>One key per slot, so a crossed or forgotten slot shows the wrong name.</summary>
     [AvaloniaFact]
     public void Every_shortcut_shows_its_own_chord_and_an_unbound_one_says_so()

@@ -171,7 +171,7 @@ public sealed class Composition : IAsyncDisposable
 
             // A configured remote endpoint wins over the local model: it is an explicit
             // user choice, and the machines that set it deliberately have no local model.
-            ITranscriber transcriber = settings.Data.SttEndpoint is { Length: > 0 } endpoint
+            ITranscriber transcriber = settings.Data.ResolvedSttEndpoint is { } endpoint
                 // The local model stands in while the gateway is down and is only then in memory.
                 // Looked up at each load, so a model downloaded later counts without a restart.
                 ? new FallbackTranscriber(

@@ -15,6 +15,21 @@ public sealed class EngineSettingsTests : IDisposable
     private static DictationEngine Engine() =>
         new(FakeAudioCapture.Silence(0.1), new FakeHotkeySource(), new FakeTranscriber(), new RecordingTextInjector(), () => []);
 
+    /// <summary>Applied at start too, before any window: a throw here kept the app from opening.</summary>
+    [Theory]
+    [InlineData("192.168.1.100:4000/v1", true)]
+    [InlineData("http://", false)]
+    public async Task An_address_as_typed_never_throws(string typed, bool cleans)
+    {
+        await using var engine = Engine();
+        var settings = new AppSettings(_path);
+        settings.Update(settings.Data with { CleanupEndpoint = typed });
+
+        EngineSettings.Apply(engine, new AppSettings(_path), _ => { });
+
+        (engine.Cleanup is not null).ShouldBe(cleans);
+    }
+
     /// <summary>Every value differs from its default on the engine, so a forgotten line fails.</summary>
     [Fact]
     public async Task Every_setting_reaches_the_engine()

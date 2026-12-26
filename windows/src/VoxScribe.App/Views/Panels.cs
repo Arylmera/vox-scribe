@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
+using VoxScribe.Core;
 
 namespace VoxScribe.App.Views;
 
@@ -263,6 +264,19 @@ internal static class Panels
             onCommit(string.IsNullOrEmpty(text) ? null : text);
         };
 
+        return box;
+    }
+
+    /// <summary>A <see cref="Field"/> for a gateway address: one typed without <c>http://</c> gets it.</summary>
+    public static TextBox AddressField(string hint, string? value, Action<string?> onCommit)
+    {
+        TextBox? box = null;
+        box = Field(hint, value, typed =>
+        {
+            var address = EndpointAddress.Complete(typed) ?? typed;
+            box!.Text = address ?? string.Empty;
+            onCommit(address);
+        });
         return box;
     }
 
