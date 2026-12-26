@@ -225,7 +225,8 @@ public sealed partial class ClaudeBridge : IDisposable
         if (!root.TryGetProperty("session_id", out var s) || s.ValueKind != JsonValueKind.String) return null;
         if (!root.TryGetProperty("beat", out var b) || b.ValueKind != JsonValueKind.Number || !b.TryGetInt64(out var beat)) return null;
 
-        var session = s.GetString()!;
+        // The raw text: GetString throws on half an emoji, and an id holds nothing that needs escaping.
+        var session = s.GetRawText()[1..^1];
         if (!SessionId().IsMatch(session)) return null;
         return Now - beat <= (long)Stale.TotalMilliseconds ? session : null;
     }

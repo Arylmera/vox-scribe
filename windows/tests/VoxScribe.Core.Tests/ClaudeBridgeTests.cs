@@ -75,6 +75,7 @@ public sealed class ClaudeBridgeTests : IDisposable
     [InlineData("""[1]""")]
     [InlineData("""{"session_id":1,"beat":1}""")]
     [InlineData("""{"session_id":"abc","beat":"now"}""")]
+    [InlineData("""{"session_id":"abc\ud83d","beat":1}""")]
     public void A_target_of_another_shape_is_no_target(string json)
     {
         using var bridge = Build();

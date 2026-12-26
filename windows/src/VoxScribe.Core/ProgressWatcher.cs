@@ -54,8 +54,9 @@ public sealed class ProgressFilter
 
             return note;
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // Not JSON, or a text cut in the middle of an emoji, which GetString refuses.
             return null;
         }
     }

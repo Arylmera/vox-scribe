@@ -73,6 +73,7 @@ public sealed class ProgressWatcherTests : IDisposable
     [InlineData("""[1]""")]
     [InlineData("""{"type":1,"message":{"content":[]}}""")]
     [InlineData("""{"type":"assistant","message":{"content":[{"type":2},{"type":"text","text":3},{"type":"tool_use"}]}}""")]
+    [InlineData("""{"type":"assistant","message":{"content":[{"type":"text","text":"cut \ud83d"},{"type":"tool_use"}]}}""")]
     public void Another_shape_is_skipped(string line) => Notes(line).ShouldBeEmpty();
 
     [Fact]
