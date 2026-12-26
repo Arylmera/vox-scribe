@@ -43,11 +43,35 @@ public sealed class DictionaryFile
     private List<Line> _lines = [];
     private string? _onDisk;
 
-    /// <summary>Opens (and creates if needed) the dictionary at <paramref name="path"/>.</summary>
+    /// <summary>Opens the dictionary at <paramref name="path"/>, empty for now when another program holds it.</summary>
     public DictionaryFile(string path)
     {
         _path = path;
-        Reload();
+        try
+        {
+            Reload();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Read later by Recover, or by the first change: nothing is written before that.
+        }
+    }
+
+    /// <summary>False while the file is there and has never been read.</summary>
+    public bool WasRead { get; private set; }
+
+    /// <summary>Tries once more to read a file that was held at launch. Does nothing once it was read.</summary>
+    public void Recover()
+    {
+        if (WasRead) return;
+        try
+        {
+            Reload(File.ReadAllText);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Still held.
+        }
     }
 
     /// <summary>The default location, alongside the transcript history.</summary>
@@ -69,9 +93,12 @@ public sealed class DictionaryFile
     public event EventHandler? Changed;
 
     /// <summary>Re-reads the file, discarding in-memory state.</summary>
-    public void Reload()
+    public void Reload() => Reload(path => AtomicFile.Read(path));
+
+    private void Reload(Func<string, string> read)
     {
-        _onDisk = File.Exists(_path) ? File.ReadAllText(_path) : null;
+        _onDisk = File.Exists(_path) ? read(_path) : null;
+        WasRead = true;
         Show(Lines(_onDisk ?? string.Empty));
     }
 
@@ -84,6 +111,7 @@ public sealed class DictionaryFile
         // Gone altogether: the next save brings it back.
         if (!File.Exists(_path)) return;
         var text = AtomicFile.Read(_path);
+        WasRead = true;
         if (text == _onDisk) return;
 
         var known = _entries.ToList();

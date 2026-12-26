@@ -151,6 +151,8 @@ public sealed class Composition : IAsyncDisposable
 
         var dictionary = new DictionaryFile(DictionaryFile.DefaultPath);
         var transcripts = new TranscriptStore(TranscriptStore.DefaultPath);
+        if (!dictionary.WasRead) Program.LogNotice("dictionary.txt could not be read — it is empty for now");
+        if (!transcripts.WasRead) Program.LogNotice("transcripts.jsonl could not be read — it is empty for now");
 
         var capture = PlatformFactory.CreateAudioCapture(() => settings.Data.AudioDeviceId);
         // An unbound chord is an empty one: the hook exists but can never complete.

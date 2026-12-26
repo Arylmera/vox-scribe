@@ -63,6 +63,7 @@ public partial class App : Application
             }
 
             if (!settings.WasRead) RecoverSettings(settings);
+            RecoverLists(_composition.Dictionary, _composition.Transcripts, settings.WasRead);
 
             // The pill only shows while dictating, so a read-aloud failure also lands on the
             // tray tooltip, where it stays until the next one. Raised off the UI thread.
@@ -192,6 +193,29 @@ public partial class App : Application
                 if (tray is not null) tray.ToolTipText = "Vox-Scribe — your settings are back, restart to use all of them";
             });
         }
+    }
+
+    /// <summary>The same for the dictionary and the history, which come back without a restart.</summary>
+    private void RecoverLists(DictionaryFile dictionary, TranscriptStore transcripts, bool say)
+    {
+        if (dictionary.WasRead && transcripts.WasRead) return;
+
+        // Settings that could not be read are the worse news, and have the tooltip already.
+        var tray = say ? TrayIcon.GetIcons(this)?.FirstOrDefault() : null;
+        var usual = tray?.ToolTipText;
+        const string held = "Vox-Scribe — your dictionary or history could not be read yet, another program holds it";
+        if (tray is not null) tray.ToolTipText = held;
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            dictionary.Recover();
+            transcripts.Recover();
+            if (!dictionary.WasRead || !transcripts.WasRead) return;
+            timer.Stop();
+            if (tray?.ToolTipText == held) tray.ToolTipText = usual;
+        };
+        timer.Start();
     }
 
     private void OnTraySettings(object? sender, EventArgs e)

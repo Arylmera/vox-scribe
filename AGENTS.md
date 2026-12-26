@@ -232,7 +232,8 @@ as long as a stale DLL sits there, and a hard failure in a clean tree.
 **A file the app could not read is never written from defaults.** `AppSettings.WasRead` is false
 while `settings.json` is held by another program: nothing is saved until it can be read
 (`RecoverSettings` in `App`), and then the file wins over anything changed on the defaults. `Update`
-also takes in a hand edit made since the last save: only a value the app changed too is the app's. `DictionaryFile` works on lines, not entries, and reads the file
+also takes in a hand edit made since the last save: only a value the app changed too is the app's. The dictionary and the history follow the same rule: empty until they
+can be read (`RecoverLists`), a change is refused meanwhile, and a dictation waits in memory. `DictionaryFile` works on lines, not entries, and reads the file
 again before each change, because the Dictionary page invites you to edit it by hand.
 
 **Keep `VoxScribe.Platform.Windows` logic-free.** Anything living there is code CI cannot

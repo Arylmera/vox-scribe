@@ -310,4 +310,5 @@ file alone and reads it as soon as it can: your settings then replace what you c
 file with a mistake in it is copied to `settings.json.damaged` before the first save. You can also
 edit it while the app runs: the app takes your edit in the next time it saves a setting, and keeps
 its own value only for a setting changed on both sides. A changed endpoint or model of the speech
-engine still needs a restart.
+engine still needs a restart. A dictionary or a history held at launch looks empty until it can be
+read, then comes back by itself, with what you dictated meanwhile.

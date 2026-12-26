@@ -55,6 +55,65 @@ public sealed class AtomicSaveTests : IDisposable
         ShouldKeepItsBytes(At("dictionary.txt"), () => file.Add(DictionaryEntry.Term("Vercel")));
     }
 
+    private static FileStream Hold(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_dictionary_held_at_launch_comes_back_whole(bool byAChange)
+    {
+        var path = At("dictionary.txt");
+        File.WriteAllText(path, "# mine\nAnthropic\n");
+        DictionaryFile file;
+        var changed = 0;
+        using (Hold(path))
+        {
+            file = new DictionaryFile(path);
+            file.Changed += (_, _) => changed++;
+            file.WasRead.ShouldBeFalse();
+            file.Recover();
+            Should.Throw<IOException>(() => file.Add(DictionaryEntry.Term("Lost")));
+            file.Entries.ShouldBeEmpty();
+        }
+
+        if (byAChange) file.Add(DictionaryEntry.Term("Vercel"));
+        else file.Recover();
+
+        file.WasRead.ShouldBeTrue();
+        changed.ShouldBe(1);
+        file.Entries.Select(e => e.Write).ShouldBe(byAChange ? ["Anthropic", "Vercel"] : ["Anthropic"]);
+        File.ReadAllText(path).ShouldStartWith("# mine");
+    }
+
+    /// <summary>What is dictated while the file is held is shown, and written once it is free.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_history_held_at_launch_comes_back_whole(bool byAChange)
+    {
+        var path = At("transcripts.jsonl");
+        new TranscriptStore(path).Add(Record("old"));
+        TranscriptStore store;
+        using (Hold(path))
+        {
+            store = new TranscriptStore(path);
+            store.WasRead.ShouldBeFalse();
+            store.Add(Record("meanwhile"));
+            store.Recover();
+            store.Records.Select(r => r.Text).ShouldBe(["meanwhile"]);
+            Should.Throw<IOException>(store.Clear);
+            store.Records.Count.ShouldBe(1);
+        }
+
+        if (byAChange) store.Add(Record("new"));
+        else store.Recover();
+
+        string[] expected = byAChange ? ["new", "meanwhile", "old"] : ["meanwhile", "old"];
+        store.WasRead.ShouldBeTrue();
+        store.Records.Select(r => r.Text).ShouldBe(expected);
+        new TranscriptStore(path).Records.Select(r => r.Text).ShouldBe(expected);
+    }
+
     [Fact]
     public void A_failed_transcript_rewrite_leaves_the_old_file()
     {
