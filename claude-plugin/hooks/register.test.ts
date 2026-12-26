@@ -191,6 +191,35 @@ test('after a /clear the armed target, the mic and the reading follow the new se
   expect(JSON.parse(files.get(REQUEST) ?? '{}')).toMatchObject({ command: 'parle', session_id: 'session-new' })
 })
 
+test('a /clear while recording keeps the buttons that stop it', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'listening', session_id: SESSION, since: T0, beat: T0 })],
+    [`${DIR}/target.json`, JSON.stringify({ session_id: SESSION, beat: T0 })],
+  ])
+  const clock = world(on, files, false, () => id)
+  const ui = await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  expect(await ui.find({ key: 'vox-cancel' })).toBeTruthy()
+  id = 'session-new'
+  await clock.advance(600)
+  expect(await ui.find({ key: 'vox-cancel' })).toBeTruthy()
+})
+
+test('a /clear of a session that is not armed arms nothing', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })],
+    [`${DIR}/target.json`, JSON.stringify({ session_id: SESSION, beat: 1 })],
+  ])
+  const clock = world(on, files, false, () => id)
+  await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  id = 'session-new'
+  await clock.advance(600)
+  expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}')).toEqual({ session_id: SESSION, beat: 1 })
+})
+
 test('a /clear does not take the target from another session', async ($, on) => {
   let id = SESSION
   const files = new Map([

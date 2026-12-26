@@ -37,6 +37,7 @@ const lastHandled = atom({ plugin: 'voxscribe', key: 'lastHandled' } as const, n
 // Not drawn, so module variables: a reload starting them over costs one early beat at most.
 let dir: string | null = null
 let sid: string | null = null // the session at the last poll: what a /clear left behind
+let left: string | null = null // the session a /clear ended while it was recording: the app still names it until idle
 let lastBeat = 0
 let errors = 0
 let ticks = 0
@@ -184,13 +185,16 @@ async function poll($: EngineInterface, t: number) {
   const session = await me($)
   const seen = presses
   let target = await readJson($, `${d}/target.json`)
-  // After a /clear the target follows the conversation that takes the old one's place.
-  if (sid && sid !== session && target?.session_id === sid) {
-    await writeTarget($, session)
-    target = { session_id: session }
+  const was = await read($, band)
+  // After a /clear the target follows the conversation that takes the old one's place. Not armed, it is a dead one's.
+  if (sid && sid !== session) {
+    left = sid
+    if (was.armed && target?.session_id === sid) {
+      await writeTarget($, session)
+      target = { session_id: session }
+    }
   }
   sid = session
-  const was = await read($, band)
   // Another session took the target, unless a click here raced the read.
   const taken = target?.session_id !== session
   const armedNow = (cur: VoxBand) => cur.armed && !(taken && presses === seen)
@@ -199,7 +203,8 @@ async function poll($: EngineInterface, t: number) {
 
   const s = await readJson($, `${d}/status.json`)
   const up = alive(s, t)
-  const mine = up && s.session_id === session
+  if (up && !s.session_id) left = null
+  const mine = up && !!s.session_id && (s.session_id === session || s.session_id === left)
   const accent = up && /^#[0-9A-Fa-f]{6}$/.test(s.accent_dark) ? s.accent_dark : was.accent
   const kind: VoxBand['kind'] = !up
     ? 'offline'
