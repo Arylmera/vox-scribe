@@ -28,10 +28,10 @@ public sealed class FailedDictations
     /// <summary>Keeps audio in <paramref name="directory"/>, created on the first failure.</summary>
     public FailedDictations(
         string directory, ITranscriber transcriber,
-        Func<IReadOnlyList<DictionaryEntry>> dictionary, Func<bool> spokenPunctuation)
+        Func<IReadOnlyList<DictionaryEntry>> dictionary, Func<bool> spokenPunctuation, Func<Task>? loading = null)
     {
         _directory = directory;
-        _recording = new RecordingTranscription(transcriber, dictionary, spokenPunctuation);
+        _recording = new RecordingTranscription(transcriber, dictionary, spokenPunctuation, loading);
     }
 
     /// <summary>The default location.</summary>

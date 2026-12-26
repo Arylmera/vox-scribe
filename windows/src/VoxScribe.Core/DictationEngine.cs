@@ -310,6 +310,9 @@ public sealed class DictationEngine : IAsyncDisposable
     /// </summary>
     private Task _loading = Task.CompletedTask;
 
+    /// <summary>Ends when the speech model is loaded, or could not be. Never faults.</summary>
+    public Task Loading => _loading;
+
     /// <summary>Arms the hotkey and starts loading the speech model.</summary>
     /// <returns>False if the hook could not be installed.</returns>
     public bool Start()

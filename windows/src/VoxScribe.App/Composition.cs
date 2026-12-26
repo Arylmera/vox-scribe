@@ -358,13 +358,13 @@ public sealed class Composition : IAsyncDisposable
             if (PlatformFactory.CreateAudioFileReader() is { } files)
             {
                 var recording = new RecordingTranscription(
-                    transcriber, () => dictionary.Entries, () => settings.Data.SpokenPunctuation);
+                    transcriber, () => dictionary.Entries, () => settings.Data.SpokenPunctuation, () => live.Loading);
                 importAudio = path => ImportAsync(path, files, recording, transcripts);
             }
 
             var failed = failedDictations = new FailedDictations(
                 Core.FailedDictations.DefaultDirectory, transcriber,
-                () => dictionary.Entries, () => settings.Data.SpokenPunctuation);
+                () => dictionary.Entries, () => settings.Data.SpokenPunctuation, () => live.Loading);
             engine.Failed += (_, dictation) => KeepLostAudio(live, settings.Data.KeepHistory, failed, dictation);
 
             engine.Completed += (_, result) =>

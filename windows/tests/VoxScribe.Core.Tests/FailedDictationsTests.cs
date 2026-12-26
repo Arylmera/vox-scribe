@@ -113,6 +113,21 @@ public sealed class FailedDictationsTests : IDisposable
         record.Corrections.ShouldHaveSingleItem().To.ShouldBe("Claude Code");
     }
 
+    /// <summary>An import or a retry in the first seconds after start.</summary>
+    [Fact]
+    public async Task A_recording_waits_for_the_model_to_load()
+    {
+        var loaded = new TaskCompletionSource();
+        var recording = new RecordingTranscription(
+            new ScriptedTranscriber("hello") { Asked = () => loaded.Task.IsCompleted.ShouldBeTrue() }, () => [], () => false, () => loaded.Task);
+
+        var record = recording.TranscribeAsync(DateTimeOffset.UnixEpoch, Tone(1), CancellationToken.None);
+        record.IsCompleted.ShouldBeFalse();
+        loaded.SetResult();
+
+        (await record).ShouldNotBeNull().Text.ShouldBe("hello");
+    }
+
     [Fact]
     public async Task A_retry_that_fails_again_keeps_the_audio()
     {
