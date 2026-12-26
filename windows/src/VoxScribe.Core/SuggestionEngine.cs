@@ -14,9 +14,6 @@ public static class SuggestionEngine
     /// <summary>Occurrences before a substitution is worth suggesting.</summary>
     public const int Threshold = 3;
 
-    private static readonly char[] WordSeparators = [' ', '\t', '\n', '\r'];
-    private static readonly char[] EdgePunctuation = ['.', ',', ';', ':', '!', '?', '(', ')', '"', '«', '»', '-', '*'];
-
     /// <summary>Substitutions seen at least <see cref="Threshold"/> times, most frequent first.</summary>
     public static IReadOnlyList<DictionarySuggestion> Analyze(IEnumerable<(string Raw, string Cleaned)> pairs)
     {
@@ -39,8 +36,8 @@ public static class SuggestionEngine
     // multi-word substitutions ("cloud code" → "Claude Code") start mattering here.
     private static IEnumerable<(string Hear, string Write)> Substitutions(string raw, string cleaned)
     {
-        var rawWords = Tokenize(raw);
-        var cleanedWords = Tokenize(cleaned);
+        var rawWords = CorrectionProposals.Tokenize(raw);
+        var cleanedWords = CorrectionProposals.Tokenize(cleaned);
         var i = 0;
         var j = 0;
 
@@ -64,12 +61,6 @@ public static class SuggestionEngine
             j++;
         }
     }
-
-    private static string[] Tokenize(string text) =>
-        text.Split(WordSeparators, StringSplitOptions.RemoveEmptyEntries)
-            .Select(word => word.Trim(EdgePunctuation))
-            .Where(word => word.Length > 0)
-            .ToArray();
 
     // Case-insensitive: cleanup capitalises sentence starts constantly, and the dictionary
     // corrector matches IgnoreCase anyway — casing-only diffs are noise.

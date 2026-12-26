@@ -71,7 +71,8 @@ public static class CorrectionProposals
         return found;
     }
 
-    private static string[] Tokenize(string text) =>
+    /// <summary>The words of a text without the punctuation around them. A mark that belongs to the word stays.</summary>
+    internal static string[] Tokenize(string text) =>
         [.. text.Split(WordSeparators, StringSplitOptions.RemoveEmptyEntries)
             .Select(word => word.TrimEnd(EdgePunctuation).TrimStart(OpeningPunctuation))
             .Where(word => word.Length > 0)];

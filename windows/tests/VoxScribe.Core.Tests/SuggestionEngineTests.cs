@@ -45,6 +45,13 @@ public sealed class SuggestionEngineTests
         suggestion.Write.ShouldBe("John");
     }
 
+    [Theory]
+    [InlineData("I use dotnet daily", "I use .NET daily", ".NET")]
+    [InlineData("run it with force today", "run it with --force today", "--force")]
+    [InlineData("the word dotnet is here", "the word (.NET) is here", ".NET")]
+    public void A_word_keeps_the_mark_it_starts_with(string raw, string cleaned, string write) =>
+        SuggestionEngine.Analyze([(raw, cleaned), (raw, cleaned), (raw, cleaned)]).ShouldHaveSingleItem().Write.ShouldBe(write);
+
     [Fact]
     public void Suggestions_are_ordered_by_count_descending()
     {
