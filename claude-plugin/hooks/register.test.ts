@@ -201,9 +201,10 @@ test('a /clear while recording keeps the buttons that stop it', async ($, on) =>
   const ui = await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
   await clock.advance(600)
   expect(await ui.find({ key: 'vox-cancel' })).toBeTruthy()
-  id = 'session-new'
-  await clock.advance(600)
-  expect(await ui.find({ key: 'vox-cancel' })).toBeTruthy()
+  for (id of ['session-new', 'session-newer']) {
+    await clock.advance(600)
+    expect(await ui.find({ key: 'vox-cancel' })).toBeTruthy()
+  }
 })
 
 test('a /clear of a session that is not armed arms nothing', async ($, on) => {

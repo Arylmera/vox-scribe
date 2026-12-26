@@ -188,7 +188,7 @@ async function poll($: EngineInterface, t: number) {
   const was = await read($, band)
   // After a /clear the target follows the conversation that takes the old one's place. Not armed, it is a dead one's.
   if (sid && sid !== session) {
-    left = sid
+    left ??= sid // the first one, after two in a row
     if (was.armed && target?.session_id === sid) {
       await writeTarget($, session)
       target = { session_id: session }
