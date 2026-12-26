@@ -170,7 +170,7 @@ public sealed class DictionaryView : UserControl
         var entries = _file.Search(_search.Text ?? string.Empty);
 
         _list.Children.Clear();
-        _count.Text = $"{_file.Entries.Count} ENTRIES";
+        _count.Text = $"{_file.Entries.Count} {(_file.Entries.Count == 1 ? "ENTRY" : "ENTRIES")}";
 
         if (entries.Count == 0)
         {

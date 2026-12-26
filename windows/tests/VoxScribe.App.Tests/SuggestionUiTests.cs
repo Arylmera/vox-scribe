@@ -48,6 +48,23 @@ public sealed class SuggestionUiTests
     }
 
     [AvaloniaFact]
+    public void One_entry_is_counted_in_the_singular()
+    {
+        var (dictionary, transcripts) = Stores();
+        var window = new Window { Content = new DictionaryView(dictionary, transcripts) };
+        window.Show();
+        bool Shows(string count) => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == count);
+
+        Shows("0 ENTRIES").ShouldBeTrue();
+        dictionary.Add(DictionaryEntry.Correction("cloud code", "Claude Code"));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Shows("1 ENTRY").ShouldBeTrue();
+        dictionary.Add(DictionaryEntry.Correction("whisper flow", "Wispr Flow"));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Shows("2 ENTRIES").ShouldBeTrue();
+    }
+
+    [AvaloniaFact]
     public void A_rewrite_already_covered_by_a_rule_is_not_suggested()
     {
         var (dictionary, transcripts) = Stores();
