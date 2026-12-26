@@ -139,6 +139,26 @@ public sealed class ConversationTests : IDisposable
         failures.ShouldBeEmpty();
     }
 
+    /// <summary>The reader, on its own thread, can hold the file at this moment.</summary>
+    private static FileStream Open(string path)
+    {
+        FileStream? stream = null;
+        WaitFor(() =>
+        {
+            if (stream is not null) return true;
+            try
+            {
+                stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        });
+        return stream!;
+    }
+
     [Fact]
     public void A_request_caught_half_written_is_read_once_whole()
     {
@@ -150,8 +170,7 @@ public sealed class ConversationTests : IDisposable
             Thread.Sleep(200); // past the debounce: the first read sees half a file
 
             var whole = Line(new { command = "turn", text = "Bonjour.", session_id = Session, ts = 1 });
-            using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read))
-            using (var writer = new StreamWriter(stream)) writer.Write(whole);
+            using (var writer = new StreamWriter(Open(path))) writer.Write(whole);
 
             WaitFor(() => { lock (failures) return failures.Count > 0; });
         }
