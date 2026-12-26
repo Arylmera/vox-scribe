@@ -26,6 +26,7 @@ public sealed class DictionaryView : UserControl
     private readonly StackPanel _list;
     private readonly Silkscreen _count;
     private readonly ContentControl _suggestionHost = new();
+    private readonly TextBlock _problem = Panels.Problem();
 
     // ponytail: in memory; persist to a small file if a dismissed suggestion coming back
     // after a restart turns out to annoy.
@@ -56,8 +57,9 @@ public sealed class DictionaryView : UserControl
         var reveal = Panels.DeckButton("OPEN DICTIONARY.TXT");
         reveal.Click += (_, _) => OpenInEditor(_file.FilePath);
 
+        _problem.Margin = new Thickness(Tokens.Space.Base);
         Content = Panels.ListShell(
-            Panels.SearchRow(_search, add),
+            new StackPanel { Children = { Panels.SearchRow(_search, add), _problem } },
             Panels.Footer(_count, reveal),
             new StackPanel { Children = { _suggestionHost, _list } });
 
@@ -135,7 +137,7 @@ public sealed class DictionaryView : UserControl
     private Border BuildSuggestionRow(DictionarySuggestion suggestion)
     {
         var accept = Panels.DeckButton("ADD");
-        accept.Click += (_, _) => _file.Add(DictionaryEntry.Correction(suggestion.Hear, suggestion.Write));
+        accept.Click += (_, _) => Panels.TrySave(_problem, () => _file.Add(DictionaryEntry.Correction(suggestion.Hear, suggestion.Write)));
 
         var dismiss = Panels.DeckButton("DISMISS");
         dismiss.Click += (_, _) =>
@@ -191,10 +193,10 @@ public sealed class DictionaryView : UserControl
         edit.Click += (_, _) => ShowEditor(entry);
 
         var toggle = Panels.DeckButton(entry.IsEnabled ? "OFF" : "ON");
-        toggle.Click += (_, _) => _file.Update(entry with { IsEnabled = !entry.IsEnabled });
+        toggle.Click += (_, _) => Panels.TrySave(_problem, () => _file.Update(entry with { IsEnabled = !entry.IsEnabled }));
 
         var delete = Panels.DeckButton("DELETE");
-        delete.Click += (_, _) => _file.Remove(entry.Id);
+        delete.Click += (_, _) => Panels.TrySave(_problem, () => _file.Remove(entry.Id));
 
         var word = entry.Kind == EntryKind.Correction ? entry.Hear : entry.Write;
         AutomationProperties.SetName(edit, $"Edit {word}");
@@ -296,12 +298,13 @@ public sealed class DictionaryEditorWindow : Window
     private readonly Silkscreen _writeLabel;
     private readonly StackPanel _warnings;
     private readonly TransportKey _save;
+    private readonly TextBlock _problem = Panels.Problem();
     private readonly Guid _id;
     private readonly bool _wasEnabled;
 
     private EntryKind _kind;
 
-    /// <summary>Raised when the user saves.</summary>
+    /// <summary>Raised when the user saves. A handler that throws for the disk keeps the window open.</summary>
     public event EventHandler<DictionaryEntry>? Saved;
 
     /// <summary>Creates the editor for a new or existing entry.</summary>
@@ -339,8 +342,7 @@ public sealed class DictionaryEditorWindow : Window
         _save.Click += (_, _) =>
         {
             if (!IsValid) return;
-            Saved?.Invoke(this, Draft);
-            Close();
+            if (Panels.TrySave(_problem, () => Saved?.Invoke(this, Draft))) Close();
         };
 
         Content = BuildContent(cancel);
@@ -372,6 +374,7 @@ public sealed class DictionaryEditorWindow : Window
             _hearField,
             new StackPanel { Spacing = Tokens.Space.Tight, Children = { _writeLabel, _write } },
             _warnings,
+            _problem,
             new StackPanel
             {
                 Orientation = Orientation.Horizontal,

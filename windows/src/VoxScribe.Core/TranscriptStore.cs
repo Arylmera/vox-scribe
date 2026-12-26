@@ -226,8 +226,11 @@ public sealed class TranscriptStore
         lock (_writing)
         {
             if (!WasRead) Load(path => AtomicFile.Read(path));
-            _records = change(_records);
-            AtomicFile.Write(_path, Lines(_records));
+
+            // The file first: when it is refused, the list still shows what is saved.
+            var changed = change(_records);
+            AtomicFile.Write(_path, Lines(changed));
+            _records = changed;
         }
 
         Changed?.Invoke(this, EventArgs.Empty);

@@ -20,10 +20,12 @@ public sealed class FixWindow : Window
     private readonly TextBox _text;
     private readonly StackPanel _rules = new() { Spacing = Tokens.Space.Snug };
 
+    private readonly TextBlock _problem = Panels.Problem();
+
     // A rule the user unticked stays unticked while they go on typing.
     private readonly Dictionary<(string Hear, string Write), bool> _chosen = [];
 
-    /// <summary>Raised with the corrected record.</summary>
+    /// <summary>Raised with the corrected record. A handler that throws for the disk keeps the window open.</summary>
     public event EventHandler<TranscriptRecord>? Saved;
 
     /// <summary>Builds the dialog for <paramref name="record"/>.</summary>
@@ -55,7 +57,11 @@ public sealed class FixWindow : Window
         var cancel = new TransportKey { Content = "CANCEL" };
         cancel.Click += (_, _) => Close();
         var save = new TransportKey { Content = "SAVE", IsEngaged = true };
-        save.Click += (_, _) => Save();
+        save.Click += (_, _) =>
+        {
+            // A second try adds no rule twice: one that is in the dictionary is no longer proposed.
+            if (Panels.TrySave(_problem, Save)) Close();
+        };
 
         Content = new StackPanel
         {
@@ -65,6 +71,7 @@ public sealed class FixWindow : Window
             {
                 Panels.Labelled("WHAT YOU SAID", _text),
                 new ScrollViewer { Content = _rules, MaxHeight = RulesMaxHeight },
+                _problem,
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -109,6 +116,5 @@ public sealed class FixWindow : Window
 
         var text = (_text.Text ?? string.Empty).Trim();
         if (text.Length > 0 && text != _record.Text) Saved?.Invoke(this, _record with { Text = text });
-        Close();
     }
 }

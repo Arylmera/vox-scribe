@@ -247,6 +247,36 @@ internal static class Panels
         TextWrapping = TextWrapping.Wrap,
     };
 
+    /// <summary>Where <see cref="TrySave"/> says that a save was refused; takes no room until then.</summary>
+    public static TextBlock Problem()
+    {
+        var note = Note(string.Empty);
+        note.Foreground = Tokens.Brushes.Caution;
+        note.IsVisible = false;
+        return note;
+    }
+
+    /// <summary>
+    /// Runs a save from a click, where anything that escapes ends the app. A file the disk refuses, or
+    /// that another program holds, is told in <paramref name="problem"/>.
+    /// </summary>
+    /// <returns>False when it was not saved.</returns>
+    public static bool TrySave(TextBlock problem, Action save)
+    {
+        try
+        {
+            save();
+            problem.IsVisible = false;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            problem.Text = $"Not saved — {e.Message}";
+            problem.IsVisible = true;
+            return false;
+        }
+    }
+
     /// <summary>A settings text box that persists on focus loss, when its text changed; empty saves as null.</summary>
     public static TextBox Field(string hint, string? value, Action<string?> onCommit)
     {
