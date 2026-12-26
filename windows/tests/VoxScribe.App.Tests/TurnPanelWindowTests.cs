@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using Shouldly;
 using VoxScribe.App.Design;
+using VoxScribe.App.Tests.Design;
 using VoxScribe.App.Views;
 using VoxScribe.Core;
 using Xunit;
@@ -44,6 +45,32 @@ public sealed class TurnPanelWindowTests
     {
         (TurnPanelWindow.DiffColour(line, dark: true) is not null).ShouldBe(coloured);
         (TurnPanelWindow.DiffColour(line, dark: false) is not null).ShouldBe(coloured);
+    }
+
+    /// <summary>They are drawn on the deck, and red is for the recording dot.</summary>
+    [AvaloniaFact]
+    public void Diff_colours_read_in_every_theme_and_none_is_red()
+    {
+        try
+        {
+            foreach (var theme in Themes.All)
+                foreach (var dark in new[] { false, true })
+                {
+                    Themes.Apply(theme.Id, null, dark);
+                    var ground = Tokens.Colors.Deck;
+                    ground.A.ShouldBe(byte.MaxValue);
+                    foreach (var line in new[] { "+ a", "- a", "@@ a" })
+                    {
+                        var ink = TurnPanelWindow.DiffColour(line, dark).ShouldNotBeNull();
+                        DoctrineTests.IsRed(ink).ShouldBeFalse($"{line} {(dark ? "dark" : "light")}");
+                        Tokens.Colors.GetContrastRatio(ink, ground).ShouldBeGreaterThanOrEqualTo(4.5, $"{line} {theme.Id} {(dark ? "dark" : "light")}");
+                    }
+                }
+        }
+        finally
+        {
+            Themes.Apply(Themes.DefaultId, null, false);
+        }
     }
 
     [AvaloniaFact]

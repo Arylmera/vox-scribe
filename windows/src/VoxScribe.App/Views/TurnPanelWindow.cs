@@ -25,8 +25,8 @@ internal sealed class TurnPanelWindow : Window
     // Monokai Pro on the dark deck; on the light one its tints do not read, so deeper ones.
     private const uint AddedOnDark = 0xFFA9DC76;
     private const uint AddedOnLight = 0xFF2E7D32;
-    private const uint RemovedOnDark = 0xFFFF6188;
-    private const uint RemovedOnLight = 0xFFC6283F;
+    private const uint RemovedOnDark = 0xFFAB9DF2; // its purple, not its red: red means recording
+    private const uint RemovedOnLight = 0xFF6A3FB5;
     private const uint HunkOnDark = 0xFF78DCE8;
     private const uint HunkOnLight = 0xFF007C8A;
 
