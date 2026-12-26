@@ -430,6 +430,25 @@ public sealed class SettingsPageTests : IDisposable
         page.GetLogicalDescendants().OfType<TextBlock>().ShouldContain(t => t.Text == expected);
     }
 
+    /// <summary>The MASCOT ACCENT row shows only with a mascot, so it tells whether the page followed.</summary>
+    [AvaloniaFact]
+    public void The_open_appearance_page_follows_a_mascot_picked_from_its_menu()
+    {
+        var settings = new AppSettings(_path);
+        var page = new SettingsPage(settings, null, SettingsTab.Appearance);
+        var window = new Window { Content = page };
+        window.Show();
+        bool Accents() => page.GetVisualDescendants().OfType<Silkscreen>().Any(s => s.Text == "MASCOT ACCENT");
+        Accents().ShouldBeFalse();
+
+        settings.Update(settings.Data with { Mascot = VoxScribe.App.Views.Chibi.Mascots.All[0].Id });
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Accents().ShouldBeTrue();
+        window.Close();
+    }
+
     /// <summary>One key per slot, so a crossed or forgotten slot shows the wrong name.</summary>
     [AvaloniaFact]
     public void Every_shortcut_shows_its_own_chord_and_an_unbound_one_says_so()

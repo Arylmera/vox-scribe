@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using VoxScribe.App.Controls;
 using VoxScribe.App.Design;
 using VoxScribe.App.Views.Settings;
@@ -57,6 +58,7 @@ internal sealed class SettingsPage : UserControl
 
     private ShortcutSlot _recordingSlot;
     private IDisposable? _recorder;
+    private (string? Mascot, string? Accent) _mascotShown;
 
     /// <summary>Builds the page with <paramref name="tab"/> open.</summary>
     /// <param name="settings">Read and saved by every section.</param>
@@ -87,6 +89,8 @@ internal sealed class SettingsPage : UserControl
             TextWrapping = TextWrapping.Wrap,
             IsVisible = false,
         };
+
+        _mascotShown = (_settings.Data.Mascot, _settings.Data.MascotAccent);
 
         // Built once: the shortcut recorders live inside their section, and a control can only
         // be parented once — swapping tabs re-hosts these instances.
@@ -160,6 +164,11 @@ internal sealed class SettingsPage : UserControl
         // A page can leave the screen without being closed (page switch, theme rebuild, hide to
         // tray); a live key-capture hook must never outlive it.
         DetachedFromVisualTree += (_, _) => CancelRecording();
+
+        // The mascot's own menu picks one too. Posted: that pick can come while a section builds.
+        void OnChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(FollowMascot);
+        AttachedToVisualTree += (_, _) => _settings.Changed += OnChanged;
+        DetachedFromVisualTree += (_, _) => _settings.Changed -= OnChanged;
 
         ShowAllChords();
         Select(tab);
@@ -266,13 +275,18 @@ internal sealed class SettingsPage : UserControl
 
     private void Save(SettingsData data)
     {
-        var before = _settings.Data;
         _settings.Update(data);
+        FollowMascot();
+    }
 
+    private void FollowMascot()
+    {
         // A theme pick rebuilds the whole window (Themes.Changed); a mascot pick changes no
         // theme, so Appearance rebuilds itself to move its selection marks and show or hide
         // the mascot-accent row.
-        if ((before.Mascot, before.MascotAccent) == (data.Mascot, data.MascotAccent)) return;
+        var picked = (_settings.Data.Mascot, _settings.Data.MascotAccent);
+        if (picked == _mascotShown) return;
+        _mascotShown = picked;
 
         _sections[SettingsTab.Appearance] = AppearanceSection.Build(_settings, Save, _engine);
         if (Tab == SettingsTab.Appearance) _host.Content = _sections[SettingsTab.Appearance];

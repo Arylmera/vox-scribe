@@ -27,6 +27,27 @@ public sealed class ClaudeSectionTests
     private static List<string?> Texts(Control section) =>
         [.. section.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)];
 
+    [AvaloniaFact]
+    public void The_conversation_box_follows_the_tray_and_the_band()
+    {
+        var settings = Settings();
+        var section = ClaudeSection.Build(settings, settings.Update, Cli([], installed: true));
+        new Window { Content = section }.Show();
+        var box = section.GetLogicalDescendants().OfType<CheckBox>()
+            .Single(c => (c.Content as StackPanel)?.Children[0] is TextBlock { Text: "Conversation mode" });
+        var saves = 0;
+        settings.Changed += (_, _) => saves++;
+
+        settings.Update(settings.Data with { Conversation = true });
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        box.IsChecked.ShouldBe(true);
+        saves.ShouldBe(1, "showing the change must not save it again");
+
+        box.IsChecked = false;
+        settings.Data.Conversation.ShouldBeFalse();
+    }
+
     /// <summary>A clipboard another app holds: every call fails, as OpenClipboard does then.</summary>
     public class HeldClipboard : System.Reflection.DispatchProxy
     {
