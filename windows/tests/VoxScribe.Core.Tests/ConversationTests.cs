@@ -211,6 +211,87 @@ public sealed class ConversationTests : IDisposable
         public Task PlayAsync(byte[] wav, CancellationToken cancellationToken) => throw new IOException("no device");
     }
 
+    /// <summary>A gateway that takes every request and never answers: a reading goes on until it is stopped.</summary>
+    private sealed class SilentGateway : IDisposable
+    {
+        private readonly System.Net.Sockets.TcpListener _listener = new(System.Net.IPAddress.Loopback, 0);
+        private readonly List<string> _asked = [];
+
+        public SilentGateway()
+        {
+            _listener.Start();
+            _ = AcceptAsync();
+        }
+
+        public string Endpoint => $"http://{_listener.LocalEndpoint}/v1";
+
+        /// <summary>Whether a request held <paramref name="text"/>, and whether its caller has gone since.</summary>
+        public bool Heard(string text, bool gone = false)
+        {
+            lock (_asked) return _asked.Any(a => a.Contains(text, StringComparison.Ordinal) && (!gone || a.EndsWith("GONE", StringComparison.Ordinal)));
+        }
+
+        private async Task AcceptAsync()
+        {
+            try
+            {
+                while (true) _ = ReadAsync(await _listener.AcceptTcpClientAsync());
+            }
+            catch (Exception e) when (e is System.Net.Sockets.SocketException or ObjectDisposedException)
+            {
+                // Closed by the test.
+            }
+        }
+
+        private async Task ReadAsync(System.Net.Sockets.TcpClient client)
+        {
+            using var _ = client;
+            int slot;
+            lock (_asked)
+            {
+                slot = _asked.Count;
+                _asked.Add("");
+            }
+
+            var buffer = new byte[4096];
+            var count = 1;
+            while (count > 0)
+            {
+                try { count = await client.GetStream().ReadAsync(buffer); }
+                catch (IOException) { count = 0; }
+                lock (_asked) _asked[slot] += count > 0 ? System.Text.Encoding.UTF8.GetString(buffer, 0, count) : "GONE";
+            }
+        }
+
+        public void Dispose() => _listener.Stop();
+    }
+
+    /// <summary>The second reply replaces the first, whose end must not open the way to the notes.</summary>
+    [Fact]
+    public void A_progress_note_does_not_cut_a_reply_that_replaced_another()
+    {
+        var project = Directory.CreateDirectory(Path.Combine(_dir, "projects", "repo")).FullName;
+        var transcript = Path.Combine(project, Session + ".jsonl");
+        File.WriteAllText(transcript, "");
+        using var gateway = new SilentGateway();
+        using var reader = new ReadAloud(() => new SettingsData { CleanupEndpoint = gateway.Endpoint }, new SilentPlayer()) { AcceptTurn = _ => true };
+        reader.Watch(_dir);
+        reader.FollowProgress(() => Session, Path.Combine(_dir, "projects"));
+
+        Turn(new { command = "turn", text = "Alpha.", session_id = Session, ts = 1 });
+        WaitFor(() => gateway.Heard("Alpha"));
+        Turn(new { command = "turn", text = "Bravo.", session_id = Session, ts = 2 });
+        WaitFor(() => gateway.Heard("Bravo") && gateway.Heard("Alpha", gone: true));
+        Thread.Sleep(1200); // the watcher ticks twice a second, and starts at the end of the file
+        File.AppendAllText(transcript,
+            Line(new { type = "assistant", message = new { content = new object[] { new { type = "text", text = "Charlie." } } } }) + "\n"
+            + Line(new { type = "assistant", message = new { content = new object[] { new { type = "tool_use", name = "Bash" } } } }) + "\n");
+        Thread.Sleep(1200);
+
+        gateway.Heard("Charlie").ShouldBeFalse();
+        gateway.Heard("Bravo", gone: true).ShouldBeFalse();
+    }
+
     [Fact]
     public void Progress_voice_is_on_unless_turned_off()
     {

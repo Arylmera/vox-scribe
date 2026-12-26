@@ -46,7 +46,8 @@ public sealed class ReadAloud : IDisposable
     private ProgressWatcher? _progress;
     private string? _pendingNote;
     private bool _speakingNotes;
-    private bool _answering;
+    /// <summary>Replies being read. A count: one that was replaced ends after the next has begun.</summary>
+    private int _answers;
 
     /// <param name="settings">Read at each request, so a toggled setting applies at once.</param>
     /// <param name="player">Plays one WAV clip at a time.</param>
@@ -129,7 +130,7 @@ public sealed class ReadAloud : IDisposable
 
         lock (_gate)
         {
-            if (_answering) return;
+            if (_answers > 0) return;
             _pendingNote = note;
             if (_speakingNotes) return;
             _speakingNotes = true;
@@ -143,21 +144,25 @@ public sealed class ReadAloud : IDisposable
         while (true)
         {
             string? note;
+            var reading = new CancellationTokenSource();
+            CancellationTokenSource? before;
             lock (_gate)
             {
                 note = _pendingNote;
                 _pendingNote = null;
-                if (note is null || _answering)
+                if (note is null || _answers > 0)
                 {
                     _speakingNotes = false;
                     return;
                 }
+
+                // Under the lock: an answer that begins now must replace this note, never the reverse.
+                before = Interlocked.Exchange(ref _reading, reading);
             }
 
             try
             {
-                var reading = new CancellationTokenSource();
-                Interlocked.Exchange(ref _reading, reading)?.Cancel();
+                before?.Cancel();
                 await SpeakAsync(note, SpeechText.LooksEnglish(note), reading.Token, plain: true).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -217,21 +222,23 @@ public sealed class ReadAloud : IDisposable
                 if (blocks.Count > 0) text += "\n\n" + OnScreen;
             }
 
+            var reading = new CancellationTokenSource();
+            CancellationTokenSource? before;
             lock (_gate)
             {
                 _pendingNote = null;
-                _answering = true;
+                _answers++;
+                before = Interlocked.Exchange(ref _reading, reading);
             }
 
             try
             {
-                var reading = new CancellationTokenSource();
-                Interlocked.Exchange(ref _reading, reading)?.Cancel();
+                before?.Cancel();
                 await SpeakAsync(text, english || (session is not null && SpeechText.LooksEnglish(text)), reading.Token, quickStart: session is not null).ConfigureAwait(false);
             }
             finally
             {
-                lock (_gate) _answering = false;
+                lock (_gate) _answers--;
             }
         }
         catch (OperationCanceledException)
