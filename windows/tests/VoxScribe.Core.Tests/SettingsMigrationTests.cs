@@ -97,6 +97,30 @@ public sealed class SettingsMigrationTests
         settings.Data.CleanupEndpoint.ShouldBe("http://keep.test/v1");
     }
 
+    /// <summary>Another Windows account, or a file copied from another PC. The value is made up.</summary>
+    [Fact]
+    public void A_key_that_cannot_be_decrypted_stays_in_the_file_until_another_is_typed()
+    {
+        var path = Path.Combine(Folder(), "settings.json");
+        File.WriteAllText(path, """{ "SttApiKey": "dpapi:AAAA", "CleanupApiKey": "dpapi:BBBB" }""");
+
+        var settings = new AppSettings(path);
+        settings.Data.SttApiKey.ShouldBeNull();
+        settings.Update(settings.Data with { KeepHistory = false });
+
+        File.ReadAllText(path).ShouldContain("dpapi:AAAA");
+        File.ReadAllText(path).ShouldContain("dpapi:BBBB");
+
+        settings.Update(settings.Data with { SttApiKey = "sk-made-up" });
+        File.ReadAllText(path).ShouldNotContain("dpapi:AAAA");
+        File.ReadAllText(path).ShouldContain("dpapi:BBBB");
+        new AppSettings(path).Data.SttApiKey.ShouldBe("sk-made-up");
+
+        settings.Update(settings.Data with { SttApiKey = null });
+        File.ReadAllText(path).ShouldNotContain("dpapi:AAAA");
+        new AppSettings(path).Data.SttApiKey.ShouldBeNull();
+    }
+
     /// <summary>One comma missing after a hand edit: the rest of the file is still worth keeping.</summary>
     [Fact]
     public void Damaged_settings_are_kept_beside_before_the_first_save()

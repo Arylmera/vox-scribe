@@ -256,7 +256,8 @@ not wait for the tone, so you can speak straight away. The tone is quiet so that
 reach the transcript, and a higher volume makes that more likely. If text appears that you did
 not say, lower the slider or the speakers, or use a headset.
 
-**API keys are encrypted** with Windows DPAPI before they touch `settings.json`; they are
+**API keys are encrypted** with Windows DPAPI before they touch `settings.json` (one that Windows
+cannot read back stays in the file until you type another); they are
 never stored in plain text.
 
 ## Reading Claude Code replies aloud

@@ -353,6 +353,9 @@ public sealed class AppSettings
     private readonly string _path;
     private readonly Lock _gate = new();
 
+    /// <summary>The keys Windows could not decrypt, as the file holds them: kept until another one is typed.</summary>
+    private string? _sealedStt, _sealedCleanup;
+
     /// <summary>Loads settings from <paramref name="path"/>, or defaults if absent.</summary>
     /// <param name="path">The settings file.</param>
     /// <param name="wait">Waits between two tries at a held file; null sleeps.</param>
@@ -458,10 +461,12 @@ public sealed class AppSettings
 
     private void Save(SettingsData data)
     {
+        if (!string.IsNullOrEmpty(data.SttApiKey)) _sealedStt = null;
+        if (!string.IsNullOrEmpty(data.CleanupApiKey)) _sealedCleanup = null;
         var stored = data with
         {
-            SttApiKey = Protect(data.SttApiKey),
-            CleanupApiKey = Protect(data.CleanupApiKey),
+            SttApiKey = _sealedStt ?? Protect(data.SttApiKey),
+            CleanupApiKey = _sealedCleanup ?? Protect(data.CleanupApiKey),
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -469,7 +474,7 @@ public sealed class AppSettings
     }
 
     /// <summary>Reads the file; false, with the defaults, when it is there and cannot be read or understood.</summary>
-    private static bool TryLoad(string path, out SettingsData data, out bool clearKey, out bool damaged)
+    private bool TryLoad(string path, out SettingsData data, out bool clearKey, out bool damaged)
     {
         data = new SettingsData();
         clearKey = damaged = false;
@@ -484,11 +489,14 @@ public sealed class AppSettings
                    ?? new SettingsData();
             clearKey = IsClear(data.SttApiKey) || IsClear(data.CleanupApiKey);
 
+            var stored = data;
             data = data with
             {
                 SttApiKey = Unprotect(data.SttApiKey),
                 CleanupApiKey = Unprotect(data.CleanupApiKey),
             };
+            _sealedStt = data.SttApiKey is null ? stored.SttApiKey : null;
+            _sealedCleanup = data.CleanupApiKey is null ? stored.CleanupApiKey : null;
             return true;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
@@ -520,7 +528,7 @@ public sealed class AppSettings
     /// <summary>
     /// Decrypts a stored key. A value that cannot be decrypted — another user's profile, a
     /// copied settings file, a non-Windows machine — becomes null: an unauthenticated
-    /// endpoint is a readable failure, a garbled bearer header is not.
+    /// endpoint is a readable failure, a garbled bearer header is not. The file keeps it.
     /// </summary>
     private static string? Unprotect(string? stored)
     {
