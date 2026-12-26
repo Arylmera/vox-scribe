@@ -105,7 +105,7 @@ internal sealed class PaperPill : PillFace
             _ => "done",
         };
         _head.Foreground = state.Phase == PillPhase.Working ? _accent : _ink;
-        _meta.Text = TimerLine(state, state.Mode switch { PillMode.Raw or PillMode.Orca => "raw", PillMode.Clean => "clean", PillMode.Cmd => "cmd", PillMode.Edit => "edit" });
+        _meta.Text = TimerLine(state, state.Mode switch { PillMode.Raw => "raw", PillMode.Clean => "clean", PillMode.Cmd => "cmd", PillMode.Edit => "edit", PillMode.Orca => "orca" });
         _stroke.Push(recording ? state.Level : 0, flat: !recording);
         _working.IsVisible = state.Phase == PillPhase.Working;
 

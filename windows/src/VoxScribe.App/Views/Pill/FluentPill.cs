@@ -87,7 +87,7 @@ internal sealed class FluentPill : PillFace
             PillPhase.Notice => "Notice",
             _ => "Done",
         };
-        _meta.Text = TimerLine(state, state.Mode switch { PillMode.Raw or PillMode.Orca => "Raw", PillMode.Clean => "Cleaned", PillMode.Cmd => "Command", PillMode.Edit => "Edit" });
+        _meta.Text = TimerLine(state, state.Mode switch { PillMode.Raw => "Raw", PillMode.Clean => "Cleaned", PillMode.Cmd => "Command", PillMode.Edit => "Edit", PillMode.Orca => "Orca" });
 
         var showPreview = HasPreview(state);
         if (showPreview)

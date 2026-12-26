@@ -16,7 +16,7 @@ public sealed class PillModeTests
         paper CLEAN: 0:02 · clean / listening | 0:02 · clean / tidying… | 2.0s · clean / done | 2.0s · clean 1.0s / done
         paper CMD: 0:02 · cmd / listening | 0:02 · cmd / transcribing… | 2.0s · cmd / done | 2.0s · clean 1.0s / done
         paper EDIT: 0:02 · edit / listening | 0:02 · edit / editing… | 2.0s · edit / done | 2.0s · edit 1.0s / done
-        paper ORCA: 0:02 · raw / listening | 0:02 · raw / transcribing… | 2.0s · raw / done | 2.0s · clean 1.0s / done
+        paper ORCA: 0:02 · orca / listening | 0:02 · orca / transcribing… | 2.0s · orca / done | 2.0s · clean 1.0s / done
         orb RAW: 0:02 · RAW | WORKING · RAW | 2.0s · RAW | 2.0s · 1.0s
         orb CLEAN: 0:02 · CLEAN | POLISHING · CLEAN | 2.0s · CLEAN | 2.0s · 1.0s
         orb CMD: 0:02 · CMD | WORKING · CMD | 2.0s · CMD | 2.0s · 1.0s
@@ -26,7 +26,7 @@ public sealed class PillModeTests
         tide CLEAN: 0:02 / Clean | Smoothing it out / 0:02 / Clean | 2.0s / Clean | 2.0s · 1.0s / Clean
         tide CMD: 0:02 / Command | Transcribing… / 0:02 / Command | 2.0s / Command | 2.0s · 1.0s / Command
         tide EDIT: 0:02 / Edit | Rewriting / 0:02 / Edit | 2.0s / Edit | 2.0s · 1.0s / Edit
-        tide ORCA: 0:02 / Raw | Transcribing… / 0:02 / Raw | 2.0s / Raw | 2.0s · 1.0s / Raw
+        tide ORCA: 0:02 / Orca | Transcribing… / 0:02 / Orca | 2.0s / Orca | 2.0s · 1.0s / Orca
         mono RAW: REC / 00:02 / [RAW] | RAW / 00:02 / [RAW] | DONE / 2.0s / [RAW] | DONE / 2.0s · clean 1.0s / [RAW]
         mono CLEAN: REC / 00:02 / [CLEAN] | CLEAN / 00:02 / [CLEAN] | DONE / 2.0s / [CLEAN] | DONE / 2.0s · clean 1.0s / [CLEAN]
         mono CMD: REC / 00:02 / [CMD] | CMD / 00:02 / [CMD] | DONE / 2.0s / [CMD] | DONE / 2.0s · clean 1.0s / [CMD]
@@ -36,7 +36,7 @@ public sealed class PillModeTests
         fluent CLEAN: 0:02 · Cleaned / Listening… / Speak now — release to type | 0:02 · Cleaned / Cleaning up… / Polishing the transcript | 2.0s · Cleaned / Done / Text typed | 2.0s · clean 1.0s / Done / Text typed
         fluent CMD: 0:02 · Command / Listening… / Speak now — release to type | 0:02 · Command / Transcribing… / Transcribing… | 2.0s · Command / Done / Text typed | 2.0s · clean 1.0s / Done / Text typed
         fluent EDIT: 0:02 · Edit / Listening… / Speak now — release to type | 0:02 · Edit / Editing… / Rewriting the selection | 2.0s · Edit / Done / Text typed | 2.0s · edit 1.0s / Done / Text typed
-        fluent ORCA: 0:02 · Raw / Listening… / Speak now — release to type | 0:02 · Raw / Transcribing… / Transcribing… | 2.0s · Raw / Done / Text typed | 2.0s · clean 1.0s / Done / Text typed
+        fluent ORCA: 0:02 · Orca / Listening… / Speak now — release to type | 0:02 · Orca / Transcribing… / Transcribing… | 2.0s · Orca / Done / Text typed | 2.0s · clean 1.0s / Done / Text typed
         glass RAW: Listening / 0:02 · raw | Transcribing / 0:02 · raw | Done / 2.0s · raw | Done / 2.0s · 1.0s
         glass CLEAN: Listening / 0:02 · clean | Polishing / 0:02 · clean | Done / 2.0s · clean | Done / 2.0s · 1.0s
         glass CMD: Listening / 0:02 · cmd | Transcribing / 0:02 · cmd | Done / 2.0s · cmd | Done / 2.0s · 1.0s
@@ -46,7 +46,7 @@ public sealed class PillModeTests
         mascot CLEAN: 0:02 · clean | tidying… · clean | 2.0s · clean | 2.0s · clean 1.0s
         mascot CMD: 0:02 · cmd | transcribing… · cmd | 2.0s · cmd | 2.0s · clean 1.0s
         mascot EDIT: 0:02 · edit | editing… · edit | 2.0s · edit | 2.0s · edit 1.0s
-        mascot ORCA: 0:02 · raw | transcribing… · raw | 2.0s · raw | 2.0s · clean 1.0s
+        mascot ORCA: 0:02 · orca | transcribing… · orca | 2.0s · orca | 2.0s · clean 1.0s
         """;
 
     [AvaloniaFact]

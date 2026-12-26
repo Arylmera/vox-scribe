@@ -97,7 +97,7 @@ internal sealed class TidePill : PillFace
         // Tide's timer slot sits beside a fixed-width badge chip; the real "clean 10.4s" split
         // doesn't fit there, so this face uses the short form.
         _timer.Text = Timer(state) + ShortCleanupTail(state);
-        _badge.Text = state.Mode switch { PillMode.Raw or PillMode.Orca => "Raw", PillMode.Clean => "Clean", PillMode.Cmd => "Command", PillMode.Edit => "Edit" };
+        _badge.Text = state.Mode switch { PillMode.Raw => "Raw", PillMode.Clean => "Clean", PillMode.Cmd => "Command", PillMode.Edit => "Edit", PillMode.Orca => "Orca" };
 
         var showPreview = HasPreview(state);
         if (showPreview) ShowPreview(_previewHost, _preview, state, PreviewChars);

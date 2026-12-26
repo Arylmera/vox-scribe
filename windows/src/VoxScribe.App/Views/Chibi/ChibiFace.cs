@@ -284,7 +284,7 @@ internal abstract class ChibiFace : PillFace
         _bubble.IsVisible = state.Phase != PillPhase.Idle;
         if (!_bubble.IsVisible) return;
 
-        var modeWord = state.Mode switch { PillMode.Raw or PillMode.Orca => "raw", PillMode.Clean => "clean", PillMode.Cmd => "cmd", PillMode.Edit => "edit" };
+        var modeWord = state.Mode switch { PillMode.Raw => "raw", PillMode.Clean => "clean", PillMode.Cmd => "cmd", PillMode.Edit => "edit", PillMode.Orca => "orca" };
         _bubbleHead.Text = state.Phase switch
         {
             PillPhase.Working => (state.Mode switch { PillMode.Raw or PillMode.Cmd or PillMode.Orca => "transcribing…", PillMode.Clean => "tidying…", PillMode.Edit => "editing…" })
