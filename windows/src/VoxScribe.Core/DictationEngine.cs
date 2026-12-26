@@ -1039,9 +1039,33 @@ public sealed class DictationEngine : IAsyncDisposable
             CleanupTime: cleaned.Time,
             CleanupFailed: cleaned.Failed);
 
-        Completed?.Invoke(this, result);
+        var unsaved = Complete(result);
+        var noticed = Notice;
 
         await DeliverAsync(text, isSnippet: snippet is not null).ConfigureAwait(false);
+        ReportUnsaved(unsaved, noticed);
+    }
+
+    /// <summary>Raises <see cref="Completed"/>; answers why the history could not be saved, or null. A full disk must not cost the text.</summary>
+    private Exception? Complete(DictationResult result)
+    {
+#pragma warning disable CA1031 // the text still has to be typed, whatever a listener throws
+        try
+        {
+            Completed?.Invoke(this, result);
+            return null;
+        }
+        catch (Exception e)
+        {
+            return e;
+        }
+#pragma warning restore CA1031
+    }
+
+    /// <summary>After the text went out, and only if that raised no notice of its own: a text that is nowhere matters more.</summary>
+    private void ReportUnsaved(Exception? unsaved, string noticed)
+    {
+        if (unsaved is not null && Notice == noticed) ReportNotice($"Not saved in History — {unsaved.Message}");
     }
 
     /// <summary>Sends the finished text where this dictation goes, or only what is not typed yet.</summary>
@@ -1183,7 +1207,7 @@ public sealed class DictationEngine : IAsyncDisposable
             return;
         }
 
-        Completed?.Invoke(this, new DictationResult(
+        var unsaved = Complete(new DictationResult(
             At: releasedAt,
             AudioDuration: TimeSpan.FromSeconds((double)_capturedSamples / AudioChunk.SampleRate),
             ProcessingTime: _clock.Now - releasedAt,
@@ -1203,6 +1227,7 @@ public sealed class DictationEngine : IAsyncDisposable
         if (await _injector.InjectAsync(edited, CancellationToken.None).ConfigureAwait(false))
             Journal.Record(edited, replaced: selection);
         _lastTyped = null;
+        ReportUnsaved(unsaved, Notice);
     }
 
     /// <summary>

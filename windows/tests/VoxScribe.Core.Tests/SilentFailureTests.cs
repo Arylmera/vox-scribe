@@ -53,4 +53,49 @@ public sealed class SilentFailureTests
         engine.Notice.ShouldContain("device gone");
         injector.Injected.ShouldBe(heard == 0 ? [] : ["Bonjour."]);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_history_that_cannot_be_saved_does_not_stop_the_text(bool editing)
+    {
+        var microphone = FakeAudioCapture.Tone(1.0);
+        var plain = new FakeHotkeySource();
+        var edit = new FakeHotkeySource();
+        var injector = new RecordingTextInjector { Selection = "le texte" };
+        await using var engine = new DictationEngine(
+            microphone, plain, new FakeTranscriber("Bonjour."), injector, () => [], new FakeClock(), editHotkey: edit)
+        {
+            Edit = (_, _, _) => Task.FromResult(new EditOutcome("Bonjour.", null)),
+        };
+        engine.Completed += (_, _) => throw new IOException("disk full");
+
+        var key = editing ? edit : plain;
+        key.Press();
+        await microphone.Played.WaitAsync(TimeSpan.FromSeconds(30));
+        key.Release();
+        await Until(() => engine.State == DictationState.Idle);
+
+        injector.Injected.ShouldBe(["Bonjour."]);
+        engine.Notice.ShouldBe("Not saved in History — disk full");
+    }
+
+    /// <summary>A command that went nowhere is the worse news, so it stays on screen.</summary>
+    [Fact]
+    public async Task A_text_that_was_not_sent_is_told_before_the_history()
+    {
+        var microphone = FakeAudioCapture.Tone(1.0);
+        var command = new FakeHotkeySource();
+        await using var engine = new DictationEngine(
+            microphone, new FakeHotkeySource(), new FakeTranscriber("Bonjour."), new RecordingTextInjector(),
+            () => [], new FakeClock(), commandHotkey: command);
+        engine.Completed += (_, _) => throw new IOException("disk full");
+
+        command.Press();
+        await microphone.Played.WaitAsync(TimeSpan.FromSeconds(30));
+        command.Release();
+        await Until(() => engine.State == DictationState.Idle);
+
+        engine.Notice.ShouldContain("command not sent");
+    }
 }
