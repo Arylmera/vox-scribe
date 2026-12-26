@@ -114,14 +114,15 @@ public sealed partial class OrcaChat
             if (!root.TryGetProperty("orca_session_id", out var s) || s.ValueKind != JsonValueKind.String) return null;
             var session = s.GetString()!;
             if (!SessionId().IsMatch(session)) return null;
-            if (!root.TryGetProperty("ts", out var t) || !t.TryGetInt64(out var ts)) return null;
+            if (!root.TryGetProperty("ts", out var t) || t.ValueKind != JsonValueKind.Number || !t.TryGetInt64(out var ts)) return null;
             var head = root.TryGetProperty("head", out var h) && h.ValueKind == JsonValueKind.String
                 ? h.GetString()!
                 : string.Empty;
             return (session, ts, head);
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // Not JSON, or a text cut in the middle of an emoji, which GetString refuses.
             return null;
         }
     }

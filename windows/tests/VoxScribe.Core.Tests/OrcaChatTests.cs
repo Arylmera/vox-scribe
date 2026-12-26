@@ -96,6 +96,8 @@ public sealed class OrcaChatTests : IDisposable
     [InlineData("""{"ts":5,"head":"x"}""")]
     [InlineData("""{"orca_session_id":"ok","head":"x"}""")]
     [InlineData("""["ok"]""")]
+    [InlineData("""{"orca_session_id":"ok","ts":"yesterday","head":"x"}""")]
+    [InlineData("""{"orca_session_id":"ok","ts":5,"head":"cut \ud83d"}""")]
     public void A_malformed_line_is_skipped(string bad)
     {
         OrcaChat.LastChat([Line("good", 1, "x"), bad]).ShouldBe("good");
