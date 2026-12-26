@@ -413,7 +413,7 @@ internal sealed class HomePage : UserControl
             Margin = new Thickness(0, Tokens.Space.Base, 0, 0),
         };
 
-        foreach (var slot in new[] { ShortcutSlot.Raw, ShortcutSlot.Cleanup, ShortcutSlot.Undo, ShortcutSlot.Command })
+        foreach (var slot in Enum.GetValues<ShortcutSlot>())
         {
             footer.Children.Add(new TextBlock
             {
