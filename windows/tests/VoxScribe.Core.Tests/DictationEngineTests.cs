@@ -369,6 +369,21 @@ public sealed class DictationEngineTests
     }
 
     [Fact]
+    public async Task An_undo_refused_half_way_only_deletes_the_rest_the_next_time()
+    {
+        var injector = new RecordingTextInjector { BackspacesLeft = 2 };
+        await using var engine = Build(FakeAudioCapture.Tone(0.1), new FakeHotkeySource(), new FakeTranscriber(), injector);
+        engine.Journal.BeginDictation();
+        engine.Journal.Record("ok 👍!");
+
+        (await engine.UndoLastDictationAsync(CancellationToken.None)).ShouldBeFalse();
+        engine.Journal.InjectedText.ShouldBe("ok ");
+
+        (await engine.UndoLastDictationAsync(CancellationToken.None)).ShouldBeTrue();
+        injector.Backspaces.ShouldBe(5);
+    }
+
+    [Fact]
     public async Task Undo_after_an_edit_puts_the_original_back()
     {
         var injector = new RecordingTextInjector();

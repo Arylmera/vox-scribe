@@ -427,17 +427,20 @@ public sealed class DictationEngine : IAsyncDisposable
     /// <summary>Takes <paramref name="text"/> back out of the target, one backspace per grapheme.</summary>
     private async Task<bool> BackspaceAsync(string text, CancellationToken cancellationToken)
     {
-        var keystrokes = new StringInfo(text).LengthInTextElements;
-        for (var i = 0; i < keystrokes; i++)
+        // Counted off one by one: when the target refuses a key half way, the next undo must not
+        // delete again what is already gone.
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        for (var i = 0; i < starts.Length; i++)
         {
             if (!await _injector.BackspaceAsync(cancellationToken).ConfigureAwait(false))
                 return false;
+            var end = i == 0 ? text.Length : starts[^i];
+            Journal.Retract(end - starts[^(i + 1)]);
 
             if ((i + 1) % BackspaceBurst == 0)
                 await Task.Delay(BackspaceGapMilliseconds, cancellationToken).ConfigureAwait(false);
         }
 
-        Journal.Retract(text.Length);
         return true;
     }
 

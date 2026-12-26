@@ -239,9 +239,18 @@ public sealed class RecordingTextInjector : ITextInjector
     /// <summary>Number of backspace keystrokes requested via <see cref="BackspaceAsync"/>.</summary>
     public int Backspaces { get; private set; }
 
+    /// <summary>How many more backspaces are taken before one is refused; null refuses none.</summary>
+    public int? BackspacesLeft { get; set; }
+
     /// <inheritdoc />
     public ValueTask<bool> BackspaceAsync(CancellationToken cancellationToken)
     {
+        if (BackspacesLeft-- == 0)
+        {
+            BackspacesLeft = null;
+            return ValueTask.FromResult(false);
+        }
+
         Backspaces++;
         return ValueTask.FromResult(true);
     }
