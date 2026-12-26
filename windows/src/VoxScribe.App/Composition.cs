@@ -94,6 +94,9 @@ public sealed class Composition : IAsyncDisposable
     /// <summary>Lets another launch of the app drive this one, or null without an engine.</summary>
     private RemoteControl? Remote { get; init; }
 
+    /// <summary>Says which Orca chat the Orca chord sends to now, or null when nothing may look it up.</summary>
+    public Func<Task<string>>? OrcaTarget { get; init; }
+
     /// <summary>Transcribes a file into the history; answers what went wrong, or null. Null without a platform layer.</summary>
     public Func<string, Task<string?>>? ImportAudio { get; private init; }
 
@@ -147,6 +150,7 @@ public sealed class Composition : IAsyncDisposable
         var injector = PlatformFactory.CreateTextInjector();
         var focusAnchor = PlatformFactory.CreateFocusAnchor();
 
+        var orca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli());
         DictationEngine? engine = null;
         ReadAloud? readAloud = null;
         ClaudeBridge? claude = null;
@@ -243,7 +247,7 @@ public sealed class Composition : IAsyncDisposable
 
             // The Orca chord: the plugin hook logs which Orca chat you write in, and the CLI
             // puts the dictation there. No window comes forward, so a game keeps its focus.
-            engine.DeliverToOrca = new OrcaChat(OrcaChat.DefaultDirectory, new OrcaCli()).TryDeliverAsync;
+            engine.DeliverToOrca = orca.TryDeliverAsync;
 
             // A freshly recorded shortcut must work right away — "restart to apply" reads
             // as "recording is broken". The hook reads Keys per event, so swapping the
@@ -365,6 +369,7 @@ public sealed class Composition : IAsyncDisposable
         {
             Remote = remote,
             ImportAudio = importAudio,
+            OrcaTarget = () => orca.DescribeTargetAsync(CancellationToken.None),
         };
     }
 

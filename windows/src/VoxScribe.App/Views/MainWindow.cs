@@ -128,7 +128,7 @@ public sealed class MainWindow : Window
             AppPage.Dictionary => DictionaryPage(),
             AppPage.Settings => _composition is null
                 ? Panels.EmptyState("SETTINGS", "Nothing to configure without an engine.")
-                : new SettingsPage(_composition.Settings, _composition.Engine, _settingsTab),
+                : new SettingsPage(_composition.Settings, _composition.Engine, _settingsTab, _composition.OrcaTarget),
             _ => new HomePage(_composition?.Transcripts, _composition?.Settings, ShowPage, RetypeAsync),
         };
     }

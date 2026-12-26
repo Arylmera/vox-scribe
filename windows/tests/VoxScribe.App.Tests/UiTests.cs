@@ -431,7 +431,6 @@ public sealed class SettingsPageTests : IDisposable
             EditKeys = [],
             OrcaKeys = [0x75],
         });
-        // Never shown: a page on screen looks up the real Orca chat.
         var page = new SettingsPage(settings, null, SettingsTab.Shortcuts);
 
         string? Shown(string label) => page.GetLogicalDescendants().OfType<StackPanel>()
@@ -453,6 +452,36 @@ public sealed class SettingsPageTests : IDisposable
         new Window { Content = page }.Show();
 
         page.GetVisualDescendants().OfType<ScrollViewer>().ShouldNotBeEmpty();
+    }
+
+    /// <summary>The suite runs on a PC where Orca is in use: only the app's own composition may look at it.</summary>
+    [AvaloniaTheory]
+    [Xunit.InlineData(true)]
+    [Xunit.InlineData(false)]
+    public void The_orca_chat_is_looked_up_only_through_the_composition(bool given)
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        var composition = new VoxScribe.App.Composition(
+            new AppSettings(_path), new DictionaryFile(Path.Combine(dir, "dictionary.txt")), new TranscriptStore(Path.Combine(dir, "t.jsonl")),
+            engine: null, platformAvailable: false, injector: null, readAloud: null, claude: null)
+        {
+            OrcaTarget = given ? () => Task.FromResult("Target: a test chat") : null,
+        };
+        var window = new MainWindow(composition);
+        window.Show();
+        try
+        {
+            window.ShowSettings(SettingsTab.Shortcuts);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsVisible && t.Text?.StartsWith("Target:", StringComparison.Ordinal) == true)
+                .Select(t => t.Text).ShouldBe(given ? ["Target: a test chat"] : []);
+        }
+        finally
+        {
+            window.ExitAllowed = true;
+            window.Close();
+        }
     }
 
     [AvaloniaFact]
