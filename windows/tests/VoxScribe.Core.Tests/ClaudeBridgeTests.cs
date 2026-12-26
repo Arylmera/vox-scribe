@@ -71,6 +71,18 @@ public sealed class ClaudeBridgeTests : IDisposable
         bridge.LiveTarget().ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("""[1]""")]
+    [InlineData("""{"session_id":1,"beat":1}""")]
+    [InlineData("""{"session_id":"abc","beat":"now"}""")]
+    public void A_target_of_another_shape_is_no_target(string json)
+    {
+        using var bridge = Build();
+        File.WriteAllText(Path.Combine(_dir, "target.json"), json);
+
+        bridge.LiveTarget().ShouldBeNull();
+    }
+
     /// <summary>The session id becomes a file name: anything but a plain id is refused.</summary>
     [Theory]
     [InlineData("..\\..\\evil")]

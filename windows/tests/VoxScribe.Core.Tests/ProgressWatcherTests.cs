@@ -68,6 +68,13 @@ public sealed class ProgressWatcherTests : IDisposable
     [Fact]
     public void Junk_is_skipped() => Notes("not json", "{").ShouldBeEmpty();
 
+    /// <summary>Good JSON of another shape: the timer that reads it has nobody to catch for it.</summary>
+    [Theory]
+    [InlineData("""[1]""")]
+    [InlineData("""{"type":1,"message":{"content":[]}}""")]
+    [InlineData("""{"type":"assistant","message":{"content":[{"type":2},{"type":"text","text":3},{"type":"tool_use"}]}}""")]
+    public void Another_shape_is_skipped(string line) => Notes(line).ShouldBeEmpty();
+
     [Fact]
     public void It_starts_at_the_end_and_waits_for_a_whole_line()
     {

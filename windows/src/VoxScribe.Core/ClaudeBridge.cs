@@ -220,8 +220,10 @@ public sealed partial class ClaudeBridge : IDisposable
     {
         using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(_directory, "target.json")));
         var root = json.RootElement;
+        // Another shape is no target. It must not throw: this also runs on a timer, where that ends the app.
+        if (root.ValueKind != JsonValueKind.Object) return null;
         if (!root.TryGetProperty("session_id", out var s) || s.ValueKind != JsonValueKind.String) return null;
-        if (!root.TryGetProperty("beat", out var b) || !b.TryGetInt64(out var beat)) return null;
+        if (!root.TryGetProperty("beat", out var b) || b.ValueKind != JsonValueKind.Number || !b.TryGetInt64(out var beat)) return null;
 
         var session = s.GetString()!;
         if (!SessionId().IsMatch(session)) return null;
