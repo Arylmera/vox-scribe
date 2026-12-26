@@ -19,9 +19,9 @@ const PROPS = {
 /** The engine hands $.fs a Windows path; the test keys its files with forward slashes. */
 const slash = (path: string) => path.replace(/\\/g, '/')
 
-function world(on: On, files: Map<string, string>, cogitator = false) {
+function world(on: On, files: Map<string, string>, cogitator = false, session = () => SESSION) {
   mock.env(on, { LOCALAPPDATA: LOCAL, USERPROFILE: 'C:/Users/test' })
-  on('session.id', () => ({ value: SESSION }))
+  on('session.id', () => ({ value: session() }))
   on('session.root', () => ({ value: 'C:\\work\\repo' }))
   on('session.cwd', () => ({ value: 'C:\\work\\repo\\sub' }))
   on('fs.exists', ($, e) => ({ value: files.has(slash(e.path)) }))
@@ -167,6 +167,42 @@ test('cibler arms this session until another one takes the target; parler asks f
   await ui.press({ key: 'vox-talk' })
   expect(JSON.parse(files.get(`${DIR}/mic.json`) ?? '{}')).toMatchObject({ session_id: SESSION, action: 'start' })
   expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}').session_id).toBe(SESSION)
+})
+
+test('after a /clear the armed target, the mic and the reading follow the new session', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })],
+    ['C:/Users/test/.claude/projects/C--work-repo/session-new.jsonl', '{}'],
+  ])
+  const clock = world(on, files, false, () => id)
+  const ui = await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  await ui.press({ key: 'vox-arm' })
+
+  id = 'session-new'
+  await clock.advance(600)
+  expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}').session_id).toBe('session-new')
+  expect((await ui.find({ key: 'vox-pill' }))?.text).toContain('Vox · cible')
+
+  await ui.press({ key: 'vox-talk' })
+  expect(JSON.parse(files.get(`${DIR}/mic.json`) ?? '{}')).toMatchObject({ session_id: 'session-new', action: 'start' })
+  await ui.press({ key: 'vox-fr' })
+  expect(JSON.parse(files.get(REQUEST) ?? '{}')).toMatchObject({ command: 'parle', session_id: 'session-new' })
+})
+
+test('a /clear does not take the target from another session', async ($, on) => {
+  let id = SESSION
+  const files = new Map([
+    [`${DIR}/status.json`, JSON.stringify({ state: 'idle', session_id: null, since: T0, beat: T0 })],
+    [`${DIR}/target.json`, JSON.stringify({ session_id: 'session-b', beat: T0 })],
+  ])
+  const clock = world(on, files, false, () => id)
+  await $.ui.mount({ plugin: 'voxscribe', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await clock.advance(600)
+  id = 'session-new'
+  await clock.advance(600)
+  expect(JSON.parse(files.get(`${DIR}/target.json`) ?? '{}').session_id).toBe('session-b')
 })
 
 test('desktop draws the Instrument band borderless: a coloured dot and word, plain buttons, the target lit', async ($, on) => {

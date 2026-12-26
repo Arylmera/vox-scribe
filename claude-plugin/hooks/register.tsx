@@ -36,7 +36,7 @@ const lastHandled = atom({ plugin: 'voxscribe', key: 'lastHandled' } as const, n
 
 // Not drawn, so module variables: a reload starting them over costs one early beat at most.
 let dir: string | null = null
-let sid: string | null = null
+let sid: string | null = null // the session at the last poll: what a /clear left behind
 let lastBeat = 0
 let errors = 0
 let ticks = 0
@@ -56,8 +56,9 @@ function alive(s: any, t: number): boolean {
   return !!s && typeof s.beat === 'number' && typeof s.state === 'string' && t - s.beat <= STALE_MS
 }
 
+/** Asked each time: a /clear changes the id and starts no session. */
 async function me($: EngineInterface): Promise<string> {
-  return (sid ??= await $.session.id())
+  return $.session.id()
 }
 
 async function readJson($: EngineInterface, path: string): Promise<any | null> {
@@ -127,7 +128,7 @@ async function readAloud($: EngineInterface, command: 'parle' | 'say') {
  * app decides whether it is read (ReadAloud.AcceptTurn), so a stale band costs one ignored file.
  */
 async function handTurn($: EngineInterface, answer: string) {
-  const session = await $.session.id() // not `me`: a /clear changes it
+  const session = await me($)
   const d = await base($)
   await $.fs.write(
     `${d.replace(/claude$/, 'speak')}/request.json`,
@@ -182,7 +183,13 @@ async function poll($: EngineInterface, t: number) {
   const d = await base($)
   const session = await me($)
   const seen = presses
-  const target = await readJson($, `${d}/target.json`)
+  let target = await readJson($, `${d}/target.json`)
+  // After a /clear the target follows the conversation that takes the old one's place.
+  if (sid && sid !== session && target?.session_id === sid) {
+    await writeTarget($, session)
+    target = { session_id: session }
+  }
+  sid = session
   const was = await read($, band)
   // Another session took the target, unless a click here raced the read.
   const taken = target?.session_id !== session
@@ -279,7 +286,6 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // A timer started inside a request may end with it; the session start owns it.
     try {
-      sid = await $.session.id()
       startTimer($)
     } catch {
       // No band this session; Claude Code carries on.
